@@ -1,4 +1,6 @@
+import { fromUnknownDbError } from "@/lib/api-errors";
 import { assertSameOrigin, getCurrentUser } from "@/lib/auth";
+import { DbUnavailableError } from "@/lib/db";
 import { getGameForUser, listRounds, recordRound, toPublicGame } from "@/lib/games";
 import { scoreGuess } from "@/lib/scoring";
 import { decodeAnswer } from "@/lib/token";
@@ -46,27 +48,27 @@ export async function POST(request: Request) {
     return Response.json({ error: "Invalid round token" }, { status: 400 });
   }
 
-  const user = await getCurrentUser();
-  const game = await getGameForUser(body.gameId, user?.id ?? null);
-  if (!game) {
-    return Response.json({ error: "Game not found" }, { status: 404 });
-  }
-
-  const hints = Array.isArray(body.hintsUsed)
-    ? (body.hintsUsed.filter((h) => h === "region" || h === "era") as HintId[])
-    : [];
-
-  const scored = scoreGuess({
-    guessLat: body.lat,
-    guessLng: body.lng,
-    guessYear: Math.round(body.year),
-    answerLat: answer.lat,
-    answerLng: answer.lng,
-    answerYear: answer.year,
-    hintsUsed: hints,
-  });
-
   try {
+    const user = await getCurrentUser();
+    const game = await getGameForUser(body.gameId, user?.id ?? null);
+    if (!game) {
+      return Response.json({ error: "Game not found" }, { status: 404 });
+    }
+
+    const hints = Array.isArray(body.hintsUsed)
+      ? (body.hintsUsed.filter((h) => h === "region" || h === "era") as HintId[])
+      : [];
+
+    const scored = scoreGuess({
+      guessLat: body.lat,
+      guessLng: body.lng,
+      guessYear: Math.round(body.year),
+      answerLat: answer.lat,
+      answerLng: answer.lng,
+      answerYear: answer.year,
+      hintsUsed: hints,
+    });
+
     const recorded = await recordRound(game, {
       artifactTitle: body.artifactTitle?.slice(0, 300) ?? answer.placeLabel,
       artifactSource: body.artifactSource?.slice(0, 40) ?? null,
@@ -97,6 +99,7 @@ export async function POST(request: Request) {
       { headers: { "Cache-Control": "private, no-store" } },
     );
   } catch (err) {
+    if (err instanceof DbUnavailableError) return fromUnknownDbError(err);
     const message = err instanceof Error ? err.message : "Could not record round";
     return Response.json({ error: message }, { status: 400 });
   }

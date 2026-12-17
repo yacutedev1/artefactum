@@ -967,6 +967,31 @@ button {
   margin: 0 auto;
 }
 
+.auth-tabs {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.25rem;
+  margin-bottom: 0.55rem;
+  padding: 0.25rem;
+  border: 1px solid var(--line);
+  background: rgba(7, 16, 24, 0.55);
+}
+
+.auth-tab {
+  appearance: none;
+  border: 0;
+  background: transparent;
+  color: var(--fog);
+  min-height: 2.5rem;
+  cursor: pointer;
+  font: inherit;
+}
+
+.auth-tab.is-active {
+  background: rgba(212, 178, 119, 0.16);
+  color: var(--brass-hot);
+}
+
 .landing-auth {
   width: min(100%, 22rem);
   margin: 0.75rem auto 0;

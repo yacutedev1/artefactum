@@ -13,6 +13,30 @@ type Props = {
   compact?: boolean;
 };
 
+function mapAuthError(
+  locale: Locale,
+  mode: Mode,
+  status: number,
+  code?: string,
+): string {
+  if (code === "db_unavailable" || status === 503) {
+    return t(locale, "authDbUnavailable");
+  }
+  if (mode === "register") {
+    if (code === "email_taken" || status === 409) {
+      return t(locale, "authEmailTaken");
+    }
+    if (code === "invalid_input" || status === 400) {
+      return t(locale, "authInvalidInput");
+    }
+    return t(locale, "authRegisterFailed");
+  }
+  if (code === "invalid_credentials" || status === 401 || status === 400) {
+    return t(locale, "authError");
+  }
+  return t(locale, "authLoginFailed");
+}
+
 export default function AuthPanel({ locale, user, onAuth, compact }: Props) {
   const [mode, setMode] = useState<Mode>("login");
   const [email, setEmail] = useState("");
@@ -26,6 +50,11 @@ export default function AuthPanel({ locale, user, onAuth, compact }: Props) {
     e.preventDefault();
     setBusy(true);
     setError(null);
+    if (password.length < 8) {
+      setError(t(locale, "authInvalidInput"));
+      setBusy(false);
+      return;
+    }
     try {
       const res = await fetch(
         mode === "login" ? "/api/auth/login" : "/api/auth/register",
@@ -39,13 +68,25 @@ export default function AuthPanel({ locale, user, onAuth, compact }: Props) {
           ),
         },
       );
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || "auth failed");
+      let data: { user?: AuthUser; error?: string; code?: string } = {};
+      try {
+        data = (await res.json()) as typeof data;
+      } catch {
+        data = {};
+      }
+      if (!res.ok) {
+        setError(mapAuthError(locale, mode, res.status, data.code));
+        return;
+      }
       onAuth(data.user as AuthUser);
       setPassword("");
       setOpen(false);
     } catch {
-      setError(t(locale, "authError"));
+      setError(
+        mode === "register"
+          ? t(locale, "authRegisterFailed")
+          : t(locale, "authLoginFailed"),
+      );
     } finally {
       setBusy(false);
     }
@@ -89,6 +130,7 @@ export default function AuthPanel({ locale, user, onAuth, compact }: Props) {
           className="btn btn-ghost btn-sm"
           onClick={() => {
             setMode("login");
+            setError(null);
             setOpen(true);
           }}
         >
@@ -99,6 +141,7 @@ export default function AuthPanel({ locale, user, onAuth, compact }: Props) {
           className="btn btn-ghost btn-sm"
           onClick={() => {
             setMode("register");
+            setError(null);
             setOpen(true);
           }}
         >
@@ -110,6 +153,32 @@ export default function AuthPanel({ locale, user, onAuth, compact }: Props) {
 
   return (
     <div className="auth-panel">
+      <div className="auth-tabs" role="tablist" aria-label="Auth">
+        <button
+          type="button"
+          role="tab"
+          aria-selected={mode === "login"}
+          className={`auth-tab ${mode === "login" ? "is-active" : ""}`}
+          onClick={() => {
+            setMode("login");
+            setError(null);
+          }}
+        >
+          {t(locale, "login")}
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={mode === "register"}
+          className={`auth-tab ${mode === "register" ? "is-active" : ""}`}
+          onClick={() => {
+            setMode("register");
+            setError(null);
+          }}
+        >
+          {t(locale, "register")}
+        </button>
+      </div>
       <form className="auth-form" onSubmit={submit}>
         <h2 className="auth-form__title">
           {mode === "login" ? t(locale, "login") : t(locale, "register")}
@@ -140,14 +209,17 @@ export default function AuthPanel({ locale, user, onAuth, compact }: Props) {
           <input
             type="password"
             required
-            minLength={8}
             autoComplete={mode === "login" ? "current-password" : "new-password"}
             value={password}
             onChange={(e) => setPassword(e.target.value)}
           />
           <small>{t(locale, "passwordHint")}</small>
         </label>
-        {error && <p className="auth-form__error">{error}</p>}
+        {error && (
+          <p className="auth-form__error" role="alert">
+            {error}
+          </p>
+        )}
         <button
           type="submit"
           className="btn btn-primary btn-block"
@@ -156,18 +228,6 @@ export default function AuthPanel({ locale, user, onAuth, compact }: Props) {
           {mode === "login"
             ? t(locale, "authSubmitLogin")
             : t(locale, "authSubmitRegister")}
-        </button>
-        <button
-          type="button"
-          className="btn btn-ghost btn-block"
-          onClick={() => {
-            setMode(mode === "login" ? "register" : "login");
-            setError(null);
-          }}
-        >
-          {mode === "login"
-            ? t(locale, "authSwitchToRegister")
-            : t(locale, "authSwitchToLogin")}
         </button>
         {compact && (
           <button

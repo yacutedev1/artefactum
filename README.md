@@ -28,8 +28,11 @@ API routes (`/api/artifact`, `/api/score`, `/api/image`, `/api/catalog`, `/api/a
 
 - Email/password accounts (password hashes stored server-side with scrypt; httpOnly session cookies).
 - Each game is **10 rounds**, then an end-of-game stats screen.
-- Signed-in players persist games/rounds in Postgres (`cursor-app.json` + `migrations/`). Guests can play; progress stays in the browser as a fallback.
-- Local/dev uses PGlite (`.pglite/`). Published Cursor Apps get `DATABASE_URL` automatically.
+- Signed-in players persist games/rounds:
+  - **Cursor Apps:** Postgres (`cursor-app.json` + top-level `migrations/`; `DATABASE_URL` from the platform).
+  - **Cloudflare Workers:** **D1** (`wrangler.jsonc` binding `DB` + `migrations/d1/`).
+- Guests can play; progress stays in the browser as a fallback.
+- Local/dev uses PGlite (`.pglite/`).
 
 Scripts:
 
@@ -73,11 +76,35 @@ Do **not** use Build command `npm run build` — that only runs Next and does no
 
 After changing Build settings, save and **Retry** the failed build (or push a new commit).
 
+#### Cloudflare D1 (required for auth/accounts on Workers)
+
+Auth/register/login need a database. Workers do **not** get Cursor’s `DATABASE_URL`. Use D1:
+
+**One-time (Eva / account owner), from the repo root after `npx wrangler login`:**
+
+```bash
+# 1) Create the database (copy the database_id from the output)
+npx wrangler d1 create artefactum-db
+
+# 2) Put that id into wrangler.jsonc → d1_databases[0].database_id
+#    (replace REPLACE_WITH_D1_DATABASE_ID)
+
+# 3) Apply schema to the remote D1
+npx wrangler d1 migrations apply artefactum-db --remote
+
+# 4) Redeploy the Worker
+npm run cf:deploy
+# or: dashboard Retry build (Build = npm run cf:build, Deploy = npx wrangler deploy)
+```
+
+After that, `POST /api/auth/register` and `/api/auth/login` use D1. Cursor Apps keep using Postgres unchanged.
+
 #### CLI (optional)
 
 ```bash
 npm install
 npx wrangler login
+# (D1 steps above, then)
 npm run cf:deploy
 ```
 

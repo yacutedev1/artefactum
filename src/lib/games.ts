@@ -170,11 +170,11 @@ export async function recordRound(
       worst_round_score: number;
     }>(
       `select
-         coalesce(sum(total_score), 0)::int as total_score,
-         avg(geo_score)::float as avg_geo,
-         avg(time_score)::float as avg_time,
-         max(total_score)::int as best_round_score,
-         min(total_score)::int as worst_round_score
+         cast(coalesce(sum(total_score), 0) as integer) as total_score,
+         avg(geo_score) as avg_geo,
+         avg(time_score) as avg_time,
+         cast(max(total_score) as integer) as best_round_score,
+         cast(min(total_score) as integer) as worst_round_score
        from rounds where game_id = $1`,
       [game.id],
     );
@@ -188,7 +188,7 @@ export async function recordRound(
          best_round_score = $6,
          worst_round_score = $7,
          status = 'finished',
-         finished_at = now()
+         finished_at = $8
        where id = $1`,
       [
         game.id,
@@ -198,6 +198,7 @@ export async function recordRound(
         s.avg_time,
         s.best_round_score,
         s.worst_round_score,
+        new Date().toISOString(),
       ],
     );
   } else {
@@ -267,7 +268,7 @@ export async function listUserGames(userId: string): Promise<PublicGame[]> {
   const rows = await sql<GameRow>(
     `select * from games
      where user_id = $1 and status = 'finished'
-     order by finished_at desc nulls last, started_at desc
+     order by (finished_at is null) asc, finished_at desc, started_at desc
      limit $2`,
     [userId, HISTORY_LIMIT],
   );

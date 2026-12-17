@@ -18,6 +18,20 @@
       "service": "artefactum"
     }
   ],
+  // Cloudflare D1 for auth/games persistence on Workers.
+  // Eva one-time setup (see README "Cloudflare D1"):
+  //   npx wrangler d1 create artefactum-db
+  //   → paste the returned database_id below (replace REPLACE_WITH_D1_DATABASE_ID)
+  //   npx wrangler d1 migrations apply artefactum-db --remote
+  //   npm run cf:deploy
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "artefactum-db",
+      "database_id": "REPLACE_WITH_D1_DATABASE_ID",
+      "migrations_dir": "migrations/d1"
+    }
+  ],
   "observability": {
     "enabled": true
   }

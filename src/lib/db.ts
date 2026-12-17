@@ -7,29 +7,95 @@ const published = (process.env.CURSOR_APP_ID?.trim() ?? "") !== "";
 const cache = globalThis as unknown as {
   dbPool?: pg.Pool;
   dbLocal?: Promise<PGlite>;
+  dbDriver?: "d1" | "pg" | "pglite";
 };
+
+export class DbUnavailableError extends Error {
+  code = "db_unavailable" as const;
+  constructor(message = "Database unavailable") {
+    super(message);
+    this.name = "DbUnavailableError";
+  }
+}
+
+/** Convert Postgres-style $1 placeholders to D1/SQLite ? placeholders. */
+export function toD1Sql(text: string): string {
+  return text.replace(/\$(\d+)/g, "?");
+}
+
+type CfEnv = { DB?: D1Database };
+
+async function getCloudflareEnv(): Promise<CfEnv | null> {
+  try {
+    const { getCloudflareContext } = await import("@opennextjs/cloudflare");
+    const ctx = getCloudflareContext();
+    return (ctx?.env as CfEnv | undefined) ?? null;
+  } catch {
+    return null;
+  }
+}
 
 export async function sql<T = Record<string, unknown>>(
   text: string,
   params: unknown[] = [],
 ): Promise<T[]> {
+  // 1) Cloudflare Workers runtime (OpenNext): prefer D1
+  const cfEnv = await getCloudflareEnv();
+  if (cfEnv) {
+    if (!cfEnv.DB) {
+      throw new DbUnavailableError(
+        "D1 binding DB is missing: add d1_databases in wrangler.jsonc, create artefactum-db, migrate, redeploy",
+      );
+    }
+    cache.dbDriver = "d1";
+    try {
+      const stmt = cfEnv.DB.prepare(toD1Sql(text));
+      const bound = params.length ? stmt.bind(...params) : stmt;
+      const result = await bound.all<T>();
+      if (!result.success && result.error) {
+        throw new Error(result.error);
+      }
+      return (result.results ?? []) as T[];
+    } catch (err) {
+      if (err instanceof DbUnavailableError) throw err;
+      const message = err instanceof Error ? err.message : String(err);
+      if (/no such table/i.test(message)) {
+        throw new DbUnavailableError(
+          "D1 schema missing: apply migrations/d1 with wrangler d1 migrations apply",
+        );
+      }
+      throw err;
+    }
+  }
+
+  // 2) Cursor Apps / any host with Postgres
   if (databaseUrl !== "") {
+    cache.dbDriver = "pg";
     cache.dbPool ??= new pg.Pool({ connectionString: databaseUrl, max: 5 });
     return (await cache.dbPool.query(text, params)).rows as T[];
   }
+
+  // 3) Published Cursor App without DATABASE_URL
   const building =
     process.env.npm_lifecycle_event === "build" ||
     process.env.NEXT_PHASE === "phase-production-build";
   if (published && !building) {
-    throw new Error(
+    throw new DbUnavailableError(
       "DATABASE_URL is not set: declare the database in cursor-app.json and publish again",
     );
   }
+
+  // 4) Local Next.js: PGlite
+  cache.dbDriver = "pglite";
   cache.dbLocal ??= startLocal().catch((error: unknown) => {
     cache.dbLocal = undefined;
     throw error;
   });
   return (await (await cache.dbLocal).query<T>(text, params)).rows;
+}
+
+export function getDbDriver(): string | undefined {
+  return cache.dbDriver;
 }
 
 async function startLocal(): Promise<PGlite> {
@@ -43,10 +109,11 @@ async function startLocal(): Promise<PGlite> {
         await db.query<{ name: string }>("select name from schema_migrations")
       ).rows.map((r) => r.name),
     );
-    const files = (await readdir("migrations").catch(() => []))
-      .filter((f) => f.endsWith(".sql"))
-      .sort();
-    for (const file of files.filter((f) => !done.has(f))) {
+    // Top-level Postgres migrations only (skip migrations/d1)
+    const topLevel = (await readdir("migrations").catch(() => [])).filter(
+      (f) => f.endsWith(".sql"),
+    );
+    for (const file of topLevel.filter((f) => !done.has(f)).sort()) {
       const migration = await readFile(`migrations/${file}`, "utf8");
       await db.transaction(async (tx) => {
         await tx.exec(migration);
