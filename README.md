@@ -22,12 +22,39 @@ Server routes proxy fetches and images. Objects are filtered for usable images p
 
 Next.js (App Router) + React + Leaflet. UI: Russian / English.
 
-API routes (`/api/artifact`, `/api/score`, `/api/image`, `/api/catalog`) run as serverless on Cursor / Vercel-style hosts. No museum API keys required.
+API routes (`/api/artifact`, `/api/score`, `/api/image`, `/api/catalog`) need a **server** (Cursor / OpenNext on Cloudflare Workers / Vercel). No museum API keys required.
 
-## Hosting
+## Live
 
-Default path: **Cursor publish → Public** (anyone with the URL; no sign-in gate).  
-Alternative: Vercel/Cloudflare with a deploy token bound as an app secret.
+- Cursor (public): https://artefactum.apps.grok.bot
+
+## Hosting notes
+
+### Do not use Cloudflare “Upload and deploy” (drag-drop)
+
+That UI only ships static files. Artefactum’s game calls `/api/*` on every round; a static zip has no server, so fetch / score / image proxy break.
+
+### Cloudflare (Workers + OpenNext) — preferred CF path
+
+Repo is prepared with `@opennextjs/cloudflare` + `wrangler.jsonc`.
+
+**Option A — CLI (needs your Cloudflare login/token):**
+
+```bash
+npm install
+npx wrangler login          # or set CLOUDFLARE_API_TOKEN
+npm run cf:deploy
+```
+
+**Option B — Dashboard Connect to Git:**
+
+1. Mirror this Origin repo to GitHub/GitLab (Cloudflare’s Git connector does not talk to Origin directly).
+2. Cloudflare Dashboard → **Workers & Pages** → **Create** → connect the Git repo.
+3. Build command: `npm run cf:build`
+4. Deploy/output: OpenNext Worker (not a static asset folder / not drag-drop Upload).
+5. Enable **nodejs_compat** (already set in `wrangler.jsonc`).
+
+No Cloudflare URL is invented here until a successful deploy.
 
 ## Develop
 
@@ -35,4 +62,3 @@ Alternative: Vercel/Cloudflare with a deploy token bound as an app secret.
 npm install
 npm run dev
 ```
-
