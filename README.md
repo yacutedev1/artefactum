@@ -22,9 +22,17 @@ Server routes proxy fetches and images. Objects are filtered for usable images p
 
 Next.js (App Router) + React + Leaflet. UI: Russian / English.
 
+API routes (`/api/artifact`, `/api/score`, `/api/image`, `/api/catalog`) run as serverless on Cursor / Vercel-style hosts. No museum API keys required.
+
+## Hosting
+
+Default path: **Cursor publish → Public** (anyone with the URL; no sign-in gate).  
+Alternative: Vercel/Cloudflare with a deploy token bound as an app secret.
+
 ## Develop
 
 ```bash
 npm install
 npm run dev
 ```
+
