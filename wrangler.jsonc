@@ -28,7 +28,7 @@
     {
       "binding": "DB",
       "database_name": "artefactum-db",
-      "database_id": "REPLACE_WITH_D1_DATABASE_ID",
+      "database_id": "a42bceff-03c3-46b5-bfd5-b5110119ca38",
       "migrations_dir": "migrations/d1"
     }
   ],
