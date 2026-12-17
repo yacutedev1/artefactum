@@ -1,6 +1,11 @@
 import { fromUnknownDbError } from "@/lib/api-errors";
 import { getCurrentUser } from "@/lib/auth";
-import { listRounds, listUserGames } from "@/lib/games";
+import {
+  getOwnedFinishedGame,
+  listRounds,
+  listUserGames,
+  toPublicGame,
+} from "@/lib/games";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -18,14 +23,13 @@ export async function GET(request: Request) {
     const { searchParams } = new URL(request.url);
     const gameId = searchParams.get("gameId");
     if (gameId) {
-      const games = await listUserGames(user.id);
-      const game = games.find((g) => g.id === gameId);
-      if (!game) {
+      const row = await getOwnedFinishedGame(gameId, user.id);
+      if (!row) {
         return Response.json({ error: "Not found" }, { status: 404 });
       }
       const rounds = await listRounds(gameId);
       return Response.json(
-        { game, rounds },
+        { game: toPublicGame(row), rounds },
         { headers: { "Cache-Control": "private, no-store" } },
       );
     }

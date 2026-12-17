@@ -1,8 +1,8 @@
 # Artefactum
 
-Personal unlimited museum-artifact guessing game (Anthropeum-style).
+Personal museum-artifact guessing game (Anthropeum-style).
 
-Guess **where** and **when** an object was made using a world map pin and a year timeline. Unlimited free-play rounds; no global leaderboard.
+Guess **where** and **when** an object was made using a world map pin and a year timeline. Each game is 10 rounds; signed-in players get history, an end-of-game map, and a public leaderboard.
 
 ## Data
 
@@ -27,12 +27,15 @@ API routes (`/api/artifact`, `/api/score`, `/api/image`, `/api/catalog`, `/api/a
 ### Accounts & games
 
 - Email/password accounts (password hashes stored server-side with scrypt; httpOnly session cookies).
-- Each game is **10 rounds**, then an end-of-game stats screen.
+- Each game is **10 rounds**, then an end-of-game stats screen with a **Leaflet map** (guess vs answer pins + line, round switcher, years).
+- Signed-in players: **личный кабинет** with detailed history (open any finished game’s map).
+- Home screen: **top players** leaderboard (total score / games / average from finished games).
 - Signed-in players persist games/rounds:
   - **Cursor Apps:** Postgres (`cursor-app.json` + top-level `migrations/`; `DATABASE_URL` from the platform).
   - **Cloudflare Workers:** **D1** (`wrangler.jsonc` binding `DB` + `migrations/d1/`).
 - Guests can play; progress stays in the browser as a fallback.
 - Local/dev uses PGlite (`.pglite/`).
+- Round rows store guess + **answer** lat/lng/year so maps work in results and history (`migrations/002_round_answers.sql` / `migrations/d1/0002_round_answers.sql`).
 
 Scripts:
 
@@ -89,11 +92,18 @@ Auth/register/login need a database. Workers do **not** get Cursor’s `DATABASE
 # database_id a42bceff-03c3-46b5-bfd5-b5110119ca38 (in wrangler.jsonc, binding DB)
 
 # 1) Apply schema to the remote D1 (one-time / after new migrations)
+#    includes 0002_round_answers.sql (answer lat/lng/year for results map)
 npx wrangler d1 migrations apply artefactum-db --remote
+# fallback if migration folder not wired in wrangler:
+# npx wrangler d1 execute artefactum-db --remote --file=migrations/d1/0002_round_answers.sql
 
-# 2) Redeploy the Worker so the binding is live
+# 2) Redeploy the Worker so the binding + new UI are live
 npm run cf:deploy
 # or: dashboard Retry build (Build = npm run cf:build, Deploy = npx wrangler deploy)
+
+# 3) Smoke
+curl -s https://artefactum.yyygggaaarrr.workers.dev/api/version
+# expect: "api":"2026-12-17-map-lk-leaderboard"
 ```
 
 After that, `POST /api/auth/register` and `/api/auth/login` use D1. Cursor Apps keep using Postgres unchanged.

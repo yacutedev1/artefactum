@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { sql } from "./db";
-import { HISTORY_LIMIT, ROUNDS_PER_GAME } from "./game-config";
+import { HISTORY_LIMIT, LEADERBOARD_LIMIT, ROUNDS_PER_GAME } from "./game-config";
 
 export type GameRow = {
   id: string;
@@ -28,6 +28,11 @@ export type RoundInput = {
   guessLat: number;
   guessLng: number;
   guessYear: number;
+  answerLat: number;
+  answerLng: number;
+  answerYear: number;
+  answerPlaceLabel: string | null;
+  answerYearLabel: string | null;
 };
 
 export type PublicGame = {
@@ -54,6 +59,43 @@ export type PublicRound = {
   totalScore: number;
   distanceKm: number;
   yearDelta: number;
+  guessLat: number | null;
+  guessLng: number | null;
+  guessYear: number | null;
+  answerLat: number | null;
+  answerLng: number | null;
+  answerYear: number | null;
+  answerPlaceLabel: string | null;
+  answerYearLabel: string | null;
+};
+
+export type LeaderboardEntry = {
+  rank: number;
+  userId: string;
+  displayName: string;
+  games: number;
+  totalScore: number;
+  avgScore: number;
+};
+
+type RoundRow = {
+  round_number: number;
+  artifact_title: string | null;
+  artifact_source: string | null;
+  geo_score: number;
+  time_score: number;
+  hint_penalty: number;
+  total_score: number;
+  distance_km: number;
+  year_delta: number;
+  guess_lat: number | null;
+  guess_lng: number | null;
+  guess_year: number | null;
+  answer_lat: number | null;
+  answer_lng: number | null;
+  answer_year: number | null;
+  answer_place_label: string | null;
+  answer_year_label: string | null;
 };
 
 function iso(v: string | Date | null | undefined): string | null {
@@ -70,6 +112,16 @@ function num(v: unknown, fallback = 0): number {
   return fallback;
 }
 
+function numOrNull(v: unknown): number | null {
+  if (v == null || v === "") return null;
+  if (typeof v === "number" && Number.isFinite(v)) return v;
+  if (typeof v === "string" && v.trim() !== "") {
+    const n = Number(v);
+    if (Number.isFinite(n)) return n;
+  }
+  return null;
+}
+
 function normalizeGameRow(row: GameRow): GameRow {
   return {
     ...row,
@@ -81,6 +133,50 @@ function normalizeGameRow(row: GameRow): GameRow {
       row.best_round_score == null ? null : num(row.best_round_score),
     worst_round_score:
       row.worst_round_score == null ? null : num(row.worst_round_score),
+  };
+}
+
+function toPublicRound(r: RoundRow): PublicRound {
+  return {
+    roundNumber: num(r.round_number),
+    artifactTitle: r.artifact_title,
+    artifactSource: r.artifact_source,
+    geoScore: num(r.geo_score),
+    timeScore: num(r.time_score),
+    hintPenalty: num(r.hint_penalty),
+    totalScore: num(r.total_score),
+    distanceKm: num(r.distance_km),
+    yearDelta: num(r.year_delta),
+    guessLat: numOrNull(r.guess_lat),
+    guessLng: numOrNull(r.guess_lng),
+    guessYear: numOrNull(r.guess_year),
+    answerLat: numOrNull(r.answer_lat),
+    answerLng: numOrNull(r.answer_lng),
+    answerYear: numOrNull(r.answer_year),
+    answerPlaceLabel: r.answer_place_label,
+    answerYearLabel: r.answer_year_label,
+  };
+}
+
+function roundFromInput(roundNumber: number, input: RoundInput): PublicRound {
+  return {
+    roundNumber,
+    artifactTitle: input.artifactTitle,
+    artifactSource: input.artifactSource,
+    geoScore: input.geoScore,
+    timeScore: input.timeScore,
+    hintPenalty: input.hintPenalty,
+    totalScore: input.totalScore,
+    distanceKm: input.distanceKm,
+    yearDelta: input.yearDelta,
+    guessLat: input.guessLat,
+    guessLng: input.guessLng,
+    guessYear: input.guessYear,
+    answerLat: input.answerLat,
+    answerLng: input.answerLng,
+    answerYear: input.answerYear,
+    answerPlaceLabel: input.answerPlaceLabel,
+    answerYearLabel: input.answerYearLabel,
   };
 }
 
@@ -99,6 +195,13 @@ export function toPublicGame(row: GameRow): PublicGame {
     startedAt: iso(g.started_at)!,
     finishedAt: iso(g.finished_at),
   };
+}
+
+function publicLabel(displayName: string | null, email: string): string {
+  const name = displayName?.trim();
+  if (name) return name.slice(0, 48);
+  const local = email.split("@")[0] || "player";
+  return local.slice(0, 32);
 }
 
 export async function startGame(userId: string | null): Promise<GameRow> {
@@ -148,6 +251,19 @@ export async function getGameForUser(
   return rows[0] ? normalizeGameRow(rows[0]) : null;
 }
 
+export async function getOwnedFinishedGame(
+  gameId: string,
+  userId: string,
+): Promise<GameRow | null> {
+  const rows = await sql<GameRow>(
+    `select * from games
+     where id = $1 and user_id = $2 and status = 'finished'
+     limit 1`,
+    [gameId, userId],
+  );
+  return rows[0] ? normalizeGameRow(rows[0]) : null;
+}
+
 export async function recordRound(
   game: GameRow,
   input: RoundInput,
@@ -172,8 +288,9 @@ export async function recordRound(
     `insert into rounds (
       id, game_id, round_number, artifact_title, artifact_source,
       geo_score, time_score, hint_penalty, total_score,
-      distance_km, year_delta, guess_lat, guess_lng, guess_year
-    ) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)`,
+      distance_km, year_delta, guess_lat, guess_lng, guess_year,
+      answer_lat, answer_lng, answer_year, answer_place_label, answer_year_label
+    ) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19)`,
     [
       roundId,
       game.id,
@@ -189,6 +306,11 @@ export async function recordRound(
       input.guessLat,
       input.guessLng,
       input.guessYear,
+      input.answerLat,
+      input.answerLng,
+      input.answerYear,
+      input.answerPlaceLabel,
+      input.answerYearLabel,
     ],
   );
 
@@ -251,50 +373,23 @@ export async function recordRound(
   return {
     game: normalizeGameRow(updated),
     finished,
-    round: {
-      roundNumber,
-      artifactTitle: input.artifactTitle,
-      artifactSource: input.artifactSource,
-      geoScore: input.geoScore,
-      timeScore: input.timeScore,
-      hintPenalty: input.hintPenalty,
-      totalScore: input.totalScore,
-      distanceKm: input.distanceKm,
-      yearDelta: input.yearDelta,
-    },
+    round: roundFromInput(roundNumber, input),
   };
 }
 
 export async function listRounds(gameId: string): Promise<PublicRound[]> {
-  const rows = await sql<{
-    round_number: number;
-    artifact_title: string | null;
-    artifact_source: string | null;
-    geo_score: number;
-    time_score: number;
-    hint_penalty: number;
-    total_score: number;
-    distance_km: number;
-    year_delta: number;
-  }>(
+  const rows = await sql<RoundRow>(
     `select round_number, artifact_title, artifact_source,
             geo_score, time_score, hint_penalty, total_score,
-            distance_km, year_delta
+            distance_km, year_delta,
+            guess_lat, guess_lng, guess_year,
+            answer_lat, answer_lng, answer_year,
+            answer_place_label, answer_year_label
      from rounds where game_id = $1
      order by round_number asc`,
     [gameId],
   );
-  return rows.map((r) => ({
-    roundNumber: num(r.round_number),
-    artifactTitle: r.artifact_title,
-    artifactSource: r.artifact_source,
-    geoScore: num(r.geo_score),
-    timeScore: num(r.time_score),
-    hintPenalty: num(r.hint_penalty),
-    totalScore: num(r.total_score),
-    distanceKm: num(r.distance_km),
-    yearDelta: num(r.year_delta),
-  }));
+  return rows.map(toPublicRound);
 }
 
 export async function listUserGames(userId: string): Promise<PublicGame[]> {
@@ -306,4 +401,39 @@ export async function listUserGames(userId: string): Promise<PublicGame[]> {
     [userId, HISTORY_LIMIT],
   );
   return rows.map(toPublicGame);
+}
+
+export async function listLeaderboard(): Promise<LeaderboardEntry[]> {
+  const rows = await sql<{
+    user_id: string;
+    display_name: string | null;
+    email: string;
+    games: number | string;
+    total_score: number | string;
+    avg_score: number | string;
+  }>(
+    `select
+       u.id as user_id,
+       u.display_name,
+       u.email,
+       count(*) as games,
+       cast(coalesce(sum(g.total_score), 0) as integer) as total_score,
+       avg(g.total_score) as avg_score
+     from games g
+     inner join users u on u.id = g.user_id
+     where g.status = 'finished' and g.user_id is not null
+     group by u.id, u.display_name, u.email
+     order by total_score desc, avg_score desc
+     limit $1`,
+    [LEADERBOARD_LIMIT],
+  );
+
+  return rows.map((r, i) => ({
+    rank: i + 1,
+    userId: r.user_id,
+    displayName: publicLabel(r.display_name, r.email),
+    games: num(r.games),
+    totalScore: num(r.total_score),
+    avgScore: Math.round(num(r.avg_score)),
+  }));
 }

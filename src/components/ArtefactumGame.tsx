@@ -2,10 +2,12 @@
 
 import dynamic from "next/dynamic";
 import { useCallback, useEffect, useMemo, useState } from "react";
+import AccountView from "./AccountView";
 import ArtifactGallery from "./ArtifactGallery";
 import AuthPanel from "./AuthPanel";
 import GameResults from "./GameResults";
 import LanguageToggle from "./LanguageToggle";
+import Leaderboard from "./Leaderboard";
 import YearTimeline from "./YearTimeline";
 import { ROUNDS_PER_GAME } from "@/lib/game-config";
 import {
@@ -21,6 +23,7 @@ import type {
   AuthUser,
   CatalogStats,
   HintId,
+  LeaderboardEntry,
   PublicGameStat,
   PublicRoundStat,
   ScoreRoundResponse,
@@ -32,7 +35,13 @@ const GuessMap = dynamic(() => import("./GuessMap"), {
   loading: () => <div className="guess-map guess-map--skeleton" />,
 });
 
-type Phase = "landing" | "playing" | "revealed" | "results";
+type Phase =
+  | "landing"
+  | "account"
+  | "playing"
+  | "revealed"
+  | "results"
+  | "review";
 
 function formatYear(y: number, locale: Locale): string {
   if (y < 0) {
@@ -63,6 +72,9 @@ export default function ArtefactumGame() {
   const [submitting, setSubmitting] = useState(false);
   const [catalog, setCatalog] = useState<CatalogStats | null>(null);
   const [gameFinished, setGameFinished] = useState(false);
+  const [leaderboard, setLeaderboard] = useState<LeaderboardEntry[]>([]);
+  const [leaderboardLoading, setLeaderboardLoading] = useState(true);
+  const [loadingGameId, setLoadingGameId] = useState<string | null>(null);
 
   useEffect(() => {
     try {
@@ -107,6 +119,27 @@ export default function ArtefactumGame() {
       cancelled = true;
     };
   }, []);
+
+  const loadLeaderboard = useCallback(async () => {
+    setLeaderboardLoading(true);
+    try {
+      const res = await fetch("/api/leaderboard", { cache: "no-store" });
+      if (!res.ok) {
+        setLeaderboard([]);
+        return;
+      }
+      const data = await res.json();
+      setLeaderboard((data.entries as LeaderboardEntry[]) ?? []);
+    } catch {
+      setLeaderboard([]);
+    } finally {
+      setLeaderboardLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadLeaderboard();
+  }, [loadLeaderboard]);
 
   const loadHistory = useCallback(async () => {
     try {
@@ -285,8 +318,9 @@ export default function ArtefactumGame() {
       setGameFinished(Boolean(scored.finished));
       setPhase("revealed");
       persistGuestSnapshot(scored.game, nextRounds);
-      if (scored.finished && user) {
-        void loadHistory();
+      if (scored.finished) {
+        void loadLeaderboard();
+        if (user) void loadHistory();
       }
     } catch {
       setError(t(locale, "roundError"));
@@ -305,6 +339,7 @@ export default function ArtefactumGame() {
     persistGuestSnapshot,
     user,
     loadHistory,
+    loadLeaderboard,
     mapRoundError,
   ]);
 
@@ -330,10 +365,11 @@ export default function ArtefactumGame() {
   const showStickyAction =
     phase === "playing" || (phase === "revealed" && Boolean(result));
 
-  const currentRoundNumber = (game?.roundCount ?? 0) + (phase === "revealed" ? 0 : 1);
+  const currentRoundNumber =
+    (game?.roundCount ?? 0) + (phase === "revealed" ? 0 : 1);
   const displayRound =
     phase === "revealed"
-      ? game?.roundCount ?? 1
+      ? (game?.roundCount ?? 1)
       : Math.min(Math.max(currentRoundNumber, 1), ROUNDS_PER_GAME);
 
   const goHome = () => {
@@ -342,40 +378,83 @@ export default function ArtefactumGame() {
     setRoundScores([]);
     setGameFinished(false);
     resetRoundState();
+    void loadLeaderboard();
   };
 
   const openResults = () => {
     setPhase("results");
   };
 
+  const openAccount = () => {
+    setPhase("account");
+    if (user) void loadHistory();
+  };
+
+  const openGameReview = useCallback(
+    async (gameId: string) => {
+      setLoadingGameId(gameId);
+      setError(null);
+      try {
+        const res = await fetch(
+          `/api/games/history?gameId=${encodeURIComponent(gameId)}`,
+          { cache: "no-store" },
+        );
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || "load failed");
+        setGame(data.game as PublicGameStat);
+        setRoundScores((data.rounds as PublicRoundStat[]) ?? []);
+        setPhase("review");
+      } catch {
+        setError(t(locale, "roundError"));
+      } finally {
+        setLoadingGameId(null);
+      }
+    },
+    [locale],
+  );
+
   return (
     <div className={`app-shell phase-${phase}`}>
       <div className="atmosphere" aria-hidden />
       <header className="topbar">
         <div className="brand-lockup">
-          <p className="brand">{t(locale, "brand")}</p>
-          {phase !== "landing" && phase !== "results" && game && (
-            <p className="session-meta">
-              {t(locale, "session")}:{" "}
-              {game.totalScore.toLocaleString(
-                locale === "ru" ? "ru-RU" : "en-US",
-              )}
-              {" · "}
-              {t(locale, "roundOf", {
-                i: displayRound,
-                n: ROUNDS_PER_GAME,
-              })}
-            </p>
-          )}
+          <button
+            type="button"
+            className="brand brand--btn"
+            onClick={goHome}
+          >
+            {t(locale, "brand")}
+          </button>
+          {phase !== "landing" &&
+            phase !== "results" &&
+            phase !== "account" &&
+            phase !== "review" &&
+            game && (
+              <p className="session-meta">
+                {t(locale, "session")}:{" "}
+                {game.totalScore.toLocaleString(
+                  locale === "ru" ? "ru-RU" : "en-US",
+                )}
+                {" · "}
+                {t(locale, "roundOf", {
+                  i: displayRound,
+                  n: ROUNDS_PER_GAME,
+                })}
+              </p>
+            )}
         </div>
         <div className="topbar__right">
+          {authReady && user && phase !== "landing" && phase !== "account" && (
+            <button
+              type="button"
+              className="btn btn-ghost btn-sm"
+              onClick={openAccount}
+            >
+              {t(locale, "openAccount")}
+            </button>
+          )}
           {authReady && (
-            <AuthPanel
-              locale={locale}
-              user={user}
-              onAuth={setUser}
-              compact
-            />
+            <AuthPanel locale={locale} user={user} onAuth={setUser} compact />
           )}
           <LanguageToggle locale={locale} onChange={changeLocale} />
         </div>
@@ -405,46 +484,61 @@ export default function ArtefactumGame() {
           ) : (
             <p className="guest-note">{t(locale, "guestNote")}</p>
           )}
-          <button
-            type="button"
-            className="btn btn-primary btn-cta"
-            disabled={loading || !authReady}
-            onClick={startNewGame}
-          >
-            {user ? t(locale, "play") : t(locale, "playGuest")}
-          </button>
+          <div className="landing-cta">
+            <button
+              type="button"
+              className="btn btn-primary btn-cta"
+              disabled={loading || !authReady}
+              onClick={startNewGame}
+            >
+              {user ? t(locale, "play") : t(locale, "playGuest")}
+            </button>
+            {user && (
+              <button
+                type="button"
+                className="btn btn-ghost"
+                onClick={openAccount}
+              >
+                {t(locale, "openAccount")}
+              </button>
+            )}
+          </div>
           {!user && authReady && (
             <div className="landing-auth">
               <AuthPanel locale={locale} user={user} onAuth={setUser} />
             </div>
           )}
-          {user && history.length > 0 && (
-            <div className="landing-history">
-              <h2>{t(locale, "historyTitle")}</h2>
-              <ul>
-                {history.slice(0, 5).map((g) => (
-                  <li key={g.id}>
-                    {t(locale, "historyScore", {
-                      score: formatCount(g.totalScore, locale),
-                      rounds: g.roundCount,
-                    })}
-                  </li>
-                ))}
-              </ul>
-            </div>
-          )}
+          <Leaderboard
+            locale={locale}
+            entries={leaderboard}
+            loading={leaderboardLoading}
+            highlightUserId={user?.id}
+          />
         </section>
       )}
 
-      {phase === "results" && game && (
+      {phase === "account" && user && (
+        <AccountView
+          locale={locale}
+          user={user}
+          history={history}
+          loadingGameId={loadingGameId}
+          onOpenGame={openGameReview}
+          onBack={goHome}
+          onPlay={startNewGame}
+        />
+      )}
+
+      {(phase === "results" || phase === "review") && game && (
         <GameResults
           locale={locale}
           game={game}
           rounds={roundScores}
           user={user}
-          history={history}
+          mode={phase === "review" ? "review" : "results"}
           onPlayAgain={startNewGame}
           onHome={goHome}
+          onAccount={user ? openAccount : undefined}
         />
       )}
 

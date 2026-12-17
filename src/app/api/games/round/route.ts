@@ -97,6 +97,11 @@ export async function POST(request: Request) {
       guessLat: body.lat,
       guessLng: body.lng,
       guessYear: Math.round(body.year),
+      answerLat: answer.lat,
+      answerLng: answer.lng,
+      answerYear: answer.year,
+      answerPlaceLabel: answer.placeLabel?.slice(0, 200) ?? null,
+      answerYearLabel: answer.yearLabel?.slice(0, 80) ?? null,
     });
 
     const rounds = recorded.finished

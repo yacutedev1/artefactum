@@ -73,6 +73,23 @@ export type PublicRoundStat = {
   totalScore: number;
   distanceKm: number;
   yearDelta: number;
+  guessLat: number | null;
+  guessLng: number | null;
+  guessYear: number | null;
+  answerLat: number | null;
+  answerLng: number | null;
+  answerYear: number | null;
+  answerPlaceLabel: string | null;
+  answerYearLabel: string | null;
+};
+
+export type LeaderboardEntry = {
+  rank: number;
+  userId: string;
+  displayName: string;
+  games: number;
+  totalScore: number;
+  avgScore: number;
 };
 
 export type PublicGameStat = {
