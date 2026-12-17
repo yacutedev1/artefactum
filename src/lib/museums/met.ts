@@ -1,0 +1,184 @@
+import { resolvePlace, eraHintFromYear } from "../places";
+import type { ArtifactAnswer } from "../types";
+
+const MET = "https://collectionapi.metmuseum.org/public/collection/v1";
+const MET_SEARCH = "https://collectionapi.metmuseum.org/public/collection/v1.1/search";
+
+type MetObject = {
+  objectID: number;
+  title?: string;
+  medium?: string;
+  objectURL?: string;
+  primaryImage?: string;
+  primaryImageSmall?: string;
+  objectBeginDate?: number;
+  objectEndDate?: number;
+  culture?: string;
+  period?: string;
+  dynasty?: string;
+  reign?: string;
+  geographyType?: string;
+  city?: string;
+  state?: string;
+  county?: string;
+  country?: string;
+  region?: string;
+  subregion?: string;
+  locale?: string;
+  locus?: string;
+  excavation?: string;
+  river?: string;
+  department?: string;
+  artistDisplayName?: string;
+  objectName?: string;
+  classification?: string;
+  isPublicDomain?: boolean;
+};
+
+const GEO_QUERIES = [
+  "Egypt",
+  "China",
+  "Japan",
+  "Greece",
+  "Rome",
+  "Persia",
+  "India",
+  "Mexico",
+  "Peru",
+  "France",
+  "Italy",
+  "Africa",
+  "Korea",
+  "Turkey",
+  "Syria",
+  "Iraq",
+  "Netherlands",
+  "Spain",
+  "Britain",
+  "Oceania",
+];
+
+async function fetchJson<T>(url: string): Promise<T> {
+  const res = await fetch(url, {
+    headers: { Accept: "application/json" },
+    next: { revalidate: 0 },
+  });
+  if (!res.ok) throw new Error(`Met ${res.status}`);
+  return res.json() as Promise<T>;
+}
+
+function yearFromMet(obj: MetObject): { year: number; label: string } | null {
+  const begin = obj.objectBeginDate;
+  const end = obj.objectEndDate;
+  if (begin == null && end == null) return null;
+  if (begin != null && end != null && begin !== 0 && end !== 0) {
+    const year = Math.round((begin + end) / 2);
+    const label =
+      begin === end
+        ? formatYear(begin)
+        : `${formatYear(begin)} – ${formatYear(end)}`;
+    return { year, label };
+  }
+  const y = begin ?? end;
+  if (y == null || y === 0) return null;
+  return { year: y, label: formatYear(y) };
+}
+
+function formatYear(y: number): string {
+  if (y < 0) return `${Math.abs(y)} BCE`;
+  return `${y} CE`;
+}
+
+function placeParts(obj: MetObject): string[] {
+  return [
+    obj.culture,
+    obj.period,
+    obj.dynasty,
+    obj.city,
+    obj.state,
+    obj.county,
+    obj.country,
+    obj.region,
+    obj.subregion,
+    obj.locale,
+    obj.geographyType,
+  ].filter((x): x is string => Boolean(x && x.trim()));
+}
+
+export type MetPick = {
+  public: {
+    source: "met";
+    title: string;
+    medium: string | null;
+    imageUrl: string;
+    museumName: string;
+  };
+  answer: ArtifactAnswer;
+};
+
+export async function fetchMetArtifact(attempts = 12): Promise<MetPick | null> {
+  const query = GEO_QUERIES[Math.floor(Math.random() * GEO_QUERIES.length)];
+  const probe = await fetchJson<{ total: number; objectIDs: number[] | null }>(
+    `${MET_SEARCH}?hasImages=true&isPublicDomain=true&geoLocation=${encodeURIComponent(query)}&limit=1&offset=0`,
+  );
+
+  const total = Math.min(probe.total || 0, 9900);
+  if (total < 1) return null;
+
+  const offset = Math.floor(Math.random() * Math.max(1, total - 50));
+  const search = await fetchJson<{ total: number; objectIDs: number[] | null }>(
+    `${MET_SEARCH}?hasImages=true&isPublicDomain=true&geoLocation=${encodeURIComponent(query)}&limit=50&offset=${offset}`,
+  );
+
+  const ids = search.objectIDs;
+  if (!ids?.length) return null;
+
+  for (let i = 0; i < attempts; i++) {
+    const id = ids[Math.floor(Math.random() * ids.length)];
+    try {
+      const obj = await fetchJson<MetObject>(`${MET}/objects/${id}`);
+      const image = obj.primaryImage || obj.primaryImageSmall;
+      if (!image || !obj.isPublicDomain) continue;
+
+      const years = yearFromMet(obj);
+      if (!years) continue;
+
+      const place = resolvePlace(placeParts(obj));
+      if (!place) continue;
+
+      const title = (obj.title || obj.objectName || "Untitled").trim();
+      if (title.length < 2) continue;
+
+      const description = [obj.culture, obj.period, obj.medium, obj.classification]
+        .filter(Boolean)
+        .join(" · ");
+
+      return {
+        public: {
+          source: "met",
+          title,
+          medium: obj.medium || null,
+          imageUrl: image,
+          museumName: "The Metropolitan Museum of Art",
+        },
+        answer: {
+          lat: place.lat,
+          lng: place.lng,
+          year: years.year,
+          yearLabel: years.label,
+          placeLabel: place.label,
+          description: description || null,
+          museumUrl:
+            obj.objectURL ||
+            `https://www.metmuseum.org/art/collection/search/${obj.objectID}`,
+          culture: obj.culture || null,
+          regionHint: place.region,
+          eraHint: eraHintFromYear(years.year),
+        },
+      };
+    } catch {
+      continue;
+    }
+  }
+  return null;
+}

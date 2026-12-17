@@ -1,0 +1,163 @@
+import { resolvePlace, eraHintFromYear } from "../places";
+import type { ArtifactAnswer } from "../types";
+
+const CMA = "https://openaccess-api.clevelandart.org/api/artworks";
+
+type ClevelandArtwork = {
+  id: number;
+  accession_number?: string;
+  title?: string;
+  tombstone?: string;
+  url?: string;
+  creation_date?: string;
+  creation_date_earliest?: number | null;
+  creation_date_latest?: number | null;
+  culture?: string[];
+  technique?: string;
+  type?: string;
+  department?: string;
+  description?: string;
+  did_you_know?: string;
+  images?: {
+    web?: { url?: string };
+    print?: { url?: string };
+    full?: { url?: string };
+  } | null;
+  fun_fact?: string;
+};
+
+type ClevelandResponse = {
+  info?: { total: number };
+  data: ClevelandArtwork[];
+};
+
+async function fetchJson<T>(url: string): Promise<T> {
+  const res = await fetch(url, {
+    headers: { Accept: "application/json" },
+    next: { revalidate: 0 },
+  });
+  if (!res.ok) throw new Error(`Cleveland ${res.status}`);
+  return res.json() as Promise<T>;
+}
+
+function formatYear(y: number): string {
+  if (y < 0) return `${Math.abs(y)} BCE`;
+  return `${y} CE`;
+}
+
+function yearsFromCma(art: ClevelandArtwork): { year: number; label: string } | null {
+  const begin = art.creation_date_earliest;
+  const end = art.creation_date_latest;
+  if (begin != null && end != null) {
+    const year = Math.round((begin + end) / 2);
+    const label =
+      begin === end
+        ? formatYear(begin)
+        : `${formatYear(begin)} – ${formatYear(end)}`;
+    return { year, label };
+  }
+  if (begin != null) return { year: begin, label: formatYear(begin) };
+  if (end != null) return { year: end, label: formatYear(end) };
+
+  // Parse free-text creation_date like "c. 1800" or "1st Century"
+  const text = art.creation_date || "";
+  const bce = text.match(/(\d{1,4})\s*(B\.?C\.?E?\.?|BC)/i);
+  if (bce) return { year: -parseInt(bce[1], 10), label: text };
+  const ce = text.match(/\b(1[0-9]{3}|20[0-2][0-9])\b/);
+  if (ce) return { year: parseInt(ce[1], 10), label: text };
+  return null;
+}
+
+export type ClevelandPick = {
+  public: {
+    source: "cleveland";
+    title: string;
+    medium: string | null;
+    imageUrl: string;
+    museumName: string;
+  };
+  answer: ArtifactAnswer;
+};
+
+const CMA_QUERIES = [
+  "china",
+  "egypt",
+  "japan",
+  "greece",
+  "india",
+  "mexico",
+  "africa",
+  "france",
+  "italy",
+  "peru",
+  "korea",
+  "iran",
+];
+
+export async function fetchClevelandArtifact(attempts = 10): Promise<ClevelandPick | null> {
+  const q = CMA_QUERIES[Math.floor(Math.random() * CMA_QUERIES.length)];
+  const probe = await fetchJson<ClevelandResponse>(
+    `${CMA}/?has_image=1&limit=1&skip=0&q=${encodeURIComponent(q)}`,
+  );
+  const total = Math.min(probe.info?.total ?? 1000, 5000);
+
+  for (let i = 0; i < attempts; i++) {
+    const skip = Math.floor(Math.random() * Math.max(1, total - 1));
+    try {
+      const page = await fetchJson<ClevelandResponse>(
+        `${CMA}/?has_image=1&limit=1&skip=${skip}&q=${encodeURIComponent(q)}`,
+      );
+      const art = page.data?.[0];
+      if (!art) continue;
+
+      const image =
+        art.images?.web?.url || art.images?.print?.url || art.images?.full?.url;
+      if (!image) continue;
+
+      const years = yearsFromCma(art);
+      if (!years) continue;
+
+      const cultureBits = art.culture ?? [];
+      const place = resolvePlace([
+        ...cultureBits,
+        art.tombstone,
+        art.title,
+        art.department,
+      ]);
+      if (!place) continue;
+
+      const title = (art.title || "Untitled").trim();
+      if (title.length < 2) continue;
+
+      const description =
+        art.description ||
+        [cultureBits.join(", "), art.technique, art.type].filter(Boolean).join(" · ") ||
+        null;
+
+      return {
+        public: {
+          source: "cleveland",
+          title,
+          medium: art.technique || art.type || null,
+          imageUrl: image,
+          museumName: "The Cleveland Museum of Art",
+        },
+        answer: {
+          lat: place.lat,
+          lng: place.lng,
+          year: years.year,
+          yearLabel: years.label || formatYear(years.year),
+          placeLabel: place.label,
+          description,
+          museumUrl: art.url || `https://www.clevelandart.org/art/${art.accession_number || art.id}`,
+          culture: cultureBits[0] || null,
+          regionHint: place.region,
+          eraHint: eraHintFromYear(years.year),
+        },
+      };
+    } catch {
+      continue;
+    }
+  }
+  return null;
+}
