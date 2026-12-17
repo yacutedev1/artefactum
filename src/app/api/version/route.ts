@@ -7,7 +7,7 @@ export async function GET() {
     {
       ok: true,
       app: "artefactum",
-      api: "2026-12-17-feature-pack",
+      api: "2026-12-17-duel-ui-polish",
       features: [
         "d1-placeholder-remap",
         "results-map",
@@ -16,8 +16,11 @@ export async function GET() {
         "game-modes",
         "photo-only",
         "duel",
+        "duel-resume-poll",
         "daily-utc",
+        "daily-in-leaderboard",
         "achievements-vitrine",
+        "mode-experience-picker",
         "hints-continent-century-material",
         "streak-season",
       ],

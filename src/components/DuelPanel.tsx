@@ -20,50 +20,99 @@ export default function DuelPanel({
 }: Props) {
   if (!status && !shareUrl) return null;
 
+  const you = status?.players.find((p) => p.player === status.youPlayer);
+  const foe = status?.players.find((p) => p.player !== status.youPlayer);
+
   return (
     <section className="duel-panel" aria-label={t(locale, "duelTitle")}>
-      <h3 className="duel-panel__title">{t(locale, "duelTitle")}</h3>
+      <div className="duel-panel__head">
+        <h3 className="duel-panel__title">{t(locale, "duelTitle")}</h3>
+        {status?.code && (
+          <span className="duel-panel__badge">{status.code.toUpperCase()}</span>
+        )}
+      </div>
+
       {shareUrl && (
         <div className="duel-panel__share">
-          <code className="duel-panel__code">{status?.code || ""}</code>
-          <button type="button" className="btn btn-ghost btn-sm" onClick={onCopy}>
-            {copied ? t(locale, "duelCopied") : t(locale, "duelCopy")}
-          </button>
+          <p className="duel-panel__share-hint">{t(locale, "duelInviteHint")}</p>
+          <div className="duel-panel__share-row">
+            <input
+              className="duel-panel__link"
+              readOnly
+              value={shareUrl}
+              aria-label={t(locale, "duelCopy")}
+              onFocus={(e) => e.currentTarget.select()}
+            />
+            <button
+              type="button"
+              className="btn btn-ghost btn-sm"
+              onClick={onCopy}
+            >
+              {copied ? t(locale, "duelCopied") : t(locale, "duelCopy")}
+            </button>
+          </div>
         </div>
       )}
+
       {status && (
         <>
-          <ul className="duel-panel__players">
-            {status.players.map((p) => (
-              <li key={p.gameId}>
-                <strong>
-                  {p.displayName}
-                  {status.youPlayer === p.player ? ` · ${t(locale, "duelYou")}` : ""}
-                </strong>
-                <span>
-                  {formatCount(p.totalScore, locale)} · {p.roundCount}/
-                  {status.rounds}
-                  {p.finished ? ` · ${t(locale, "duelDone")}` : ""}
-                </span>
-              </li>
-            ))}
-            {status.players.length < 2 && (
-              <li className="duel-panel__waiting">{t(locale, "duelWaiting")}</li>
-            )}
-          </ul>
+          <div className="duel-panel__vs">
+            <div className="duel-panel__seat">
+              <span className="duel-panel__seat-label">
+                {t(locale, "duelYou")}
+              </span>
+              <strong>{you?.displayName ?? "—"}</strong>
+              <span className="duel-panel__seat-score">
+                {formatCount(you?.totalScore ?? 0, locale)}
+                <small>
+                  {" "}
+                  · {you?.roundCount ?? 0}/{status.rounds}
+                </small>
+              </span>
+            </div>
+            <span className="duel-panel__vs-mark" aria-hidden>
+              vs
+            </span>
+            <div className="duel-panel__seat">
+              <span className="duel-panel__seat-label">
+                {t(locale, "duelOpponent")}
+              </span>
+              <strong>
+                {foe?.displayName ?? t(locale, "duelWaiting")}
+              </strong>
+              <span className="duel-panel__seat-score">
+                {foe
+                  ? `${formatCount(foe.totalScore, locale)} · ${foe.roundCount}/${status.rounds}`
+                  : "—"}
+              </span>
+            </div>
+          </div>
+
           <ol className="duel-panel__rounds">
-            {status.compare.map((r) => (
-              <li key={r.roundNumber}>
-                <span>
-                  {t(locale, "duelRound", { i: r.roundNumber })}
-                </span>
-                <span>
-                  {r.you == null ? "—" : formatCount(r.you, locale)}
-                  {" : "}
-                  {r.opponent == null ? "—" : formatCount(r.opponent, locale)}
-                </span>
-              </li>
-            ))}
+            {status.compare.map((r) => {
+              const lead =
+                r.you != null && r.opponent != null
+                  ? r.you === r.opponent
+                    ? "tie"
+                    : r.you > r.opponent
+                      ? "win"
+                      : "lose"
+                  : "";
+              return (
+                <li key={r.roundNumber} className={lead ? `is-${lead}` : ""}>
+                  <span>{t(locale, "duelRound", { i: r.roundNumber })}</span>
+                  <span className="duel-panel__round-score">
+                    <em>{r.you == null ? "—" : formatCount(r.you, locale)}</em>
+                    <span aria-hidden>:</span>
+                    <em>
+                      {r.opponent == null
+                        ? "—"
+                        : formatCount(r.opponent, locale)}
+                    </em>
+                  </span>
+                </li>
+              );
+            })}
           </ol>
         </>
       )}
