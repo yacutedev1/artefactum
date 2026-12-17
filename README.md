@@ -45,6 +45,8 @@ Scripts:
 ## Live
 
 - Cursor (public): https://artefactum.apps.grok.bot
+- Cloudflare Worker (use this): https://artefactum.yyygggaaarrr.workers.dev  
+  Do **not** use `https://artefactums.yyygggaaarrr.workers.dev` (old worker name with trailing **s**). Prefer deleting or disabling that Worker in the dashboard so only `artefactum` stays.
 
 ## Hosting notes
 

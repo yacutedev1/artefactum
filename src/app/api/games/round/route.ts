@@ -1,4 +1,4 @@
-import { fromUnknownDbError } from "@/lib/api-errors";
+import { fromUnknownDbError, jsonError } from "@/lib/api-errors";
 import { assertSameOrigin, getCurrentUser } from "@/lib/auth";
 import { DbUnavailableError } from "@/lib/db";
 import { getGameForUser, listRounds, recordRound, toPublicGame } from "@/lib/games";
@@ -26,11 +26,15 @@ export async function POST(request: Request) {
   try {
     body = (await request.json()) as typeof body;
   } catch {
-    return Response.json({ error: "Invalid JSON" }, { status: 400 });
+    return jsonError("invalid_json", "Invalid JSON", 400);
   }
 
   if (!body.gameId || !body.token) {
-    return Response.json({ error: "Missing gameId or token" }, { status: 400 });
+    return jsonError(
+      "missing_fields",
+      "Missing gameId or round token. Start a new game.",
+      400,
+    );
   }
   if (
     typeof body.lat !== "number" ||
@@ -40,19 +44,31 @@ export async function POST(request: Request) {
     !Number.isFinite(body.lng) ||
     !Number.isFinite(body.year)
   ) {
-    return Response.json({ error: "Invalid guess" }, { status: 400 });
+    return jsonError(
+      "invalid_guess",
+      "Invalid guess: place a map pin and choose a year.",
+      400,
+    );
   }
 
   const answer = decodeAnswer(body.token);
   if (!answer) {
-    return Response.json({ error: "Invalid round token" }, { status: 400 });
+    return jsonError(
+      "invalid_token",
+      "Invalid or expired round token. Load the next artifact.",
+      400,
+    );
   }
 
   try {
     const user = await getCurrentUser();
     const game = await getGameForUser(body.gameId, user?.id ?? null);
     if (!game) {
-      return Response.json({ error: "Game not found" }, { status: 404 });
+      return jsonError(
+        "game_not_found",
+        "Game not found for this account. Start a new game (old guest games cannot be resumed after login).",
+        404,
+      );
     }
 
     const hints = Array.isArray(body.hintsUsed)
@@ -100,7 +116,6 @@ export async function POST(request: Request) {
     );
   } catch (err) {
     if (err instanceof DbUnavailableError) return fromUnknownDbError(err);
-    const message = err instanceof Error ? err.message : "Could not record round";
-    return Response.json({ error: message }, { status: 400 });
+    return fromUnknownDbError(err);
   }
 }

@@ -220,6 +220,32 @@ export default function ArtefactumGame() {
     [artifact, hintsUsed, phase],
   );
 
+  const mapRoundError = useCallback(
+    (status: number, code?: string) => {
+      switch (code) {
+        case "missing_fields":
+          return t(locale, "roundMissing");
+        case "invalid_guess":
+          return t(locale, "roundInvalidGuess");
+        case "invalid_token":
+          return t(locale, "roundInvalidToken");
+        case "game_not_found":
+          return t(locale, "roundNotFound");
+        case "round_conflict":
+          return t(locale, "roundConflict");
+        case "game_finished":
+          return t(locale, "roundFinished");
+        case "db_unavailable":
+          return t(locale, "roundDbUnavailable");
+        default:
+          return status === 404
+            ? t(locale, "roundNotFound")
+            : t(locale, "roundError");
+      }
+    },
+    [locale],
+  );
+
   const submitGuess = useCallback(async () => {
     if (!artifact || !guess || !game || submitting) return;
     setSubmitting(true);
@@ -238,8 +264,17 @@ export default function ArtefactumGame() {
           artifactSource: artifact.source,
         }),
       });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || "score failed");
+      let data: ScoreRoundResponse & { error?: string; code?: string } =
+        {} as ScoreRoundResponse;
+      try {
+        data = (await res.json()) as typeof data;
+      } catch {
+        data = {} as typeof data;
+      }
+      if (!res.ok) {
+        setError(mapRoundError(res.status, data.code));
+        return;
+      }
       const scored = data as ScoreRoundResponse;
       setResult(scored);
       setGame(scored.game);
@@ -254,7 +289,7 @@ export default function ArtefactumGame() {
         void loadHistory();
       }
     } catch {
-      setError(t(locale, "error"));
+      setError(t(locale, "roundError"));
     } finally {
       setSubmitting(false);
     }
@@ -270,6 +305,7 @@ export default function ArtefactumGame() {
     persistGuestSnapshot,
     user,
     loadHistory,
+    mapRoundError,
   ]);
 
   useEffect(() => {

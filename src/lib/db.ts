@@ -18,9 +18,28 @@ export class DbUnavailableError extends Error {
   }
 }
 
-/** Convert Postgres-style $1 placeholders to D1/SQLite ? placeholders. */
+/**
+ * Convert Postgres-style $N placeholders to D1/SQLite ?
+ * and reorder bind values to match appearance order.
+ *
+ * Critical: naive `$\\d+` → `?` breaks queries like
+ * `SET x = $2 WHERE id = $1` (D1 would bind id into x).
+ */
+export function toD1Query(
+  text: string,
+  params: unknown[] = [],
+): { sql: string; params: unknown[] } {
+  const indices: number[] = [];
+  const sql = text.replace(/\$(\d+)/g, (_, n: string) => {
+    indices.push(Number(n) - 1);
+    return "?";
+  });
+  return { sql, params: indices.map((i) => params[i]) };
+}
+
+/** @deprecated use toD1Query — kept for tests */
 export function toD1Sql(text: string): string {
-  return text.replace(/\$(\d+)/g, "?");
+  return toD1Query(text).sql;
 }
 
 type CfEnv = { DB?: D1Database };
@@ -33,6 +52,10 @@ async function getCloudflareEnv(): Promise<CfEnv | null> {
   } catch {
     return null;
   }
+}
+
+function isSelectSql(text: string): boolean {
+  return /^\s*(select|with)\b/i.test(text);
 }
 
 export async function sql<T = Record<string, unknown>>(
@@ -49,13 +72,23 @@ export async function sql<T = Record<string, unknown>>(
     }
     cache.dbDriver = "d1";
     try {
-      const stmt = cfEnv.DB.prepare(toD1Sql(text));
-      const bound = params.length ? stmt.bind(...params) : stmt;
-      const result = await bound.all<T>();
+      const mapped = toD1Query(text, params);
+      const stmt = cfEnv.DB.prepare(mapped.sql);
+      const bound = mapped.params.length
+        ? stmt.bind(...mapped.params)
+        : stmt;
+      if (isSelectSql(text)) {
+        const result = await bound.all<T>();
+        if (!result.success && result.error) {
+          throw new Error(result.error);
+        }
+        return (result.results ?? []) as T[];
+      }
+      const result = await bound.run();
       if (!result.success && result.error) {
         throw new Error(result.error);
       }
-      return (result.results ?? []) as T[];
+      return [] as T[];
     } catch (err) {
       if (err instanceof DbUnavailableError) throw err;
       const message = err instanceof Error ? err.message : String(err);
@@ -109,7 +142,6 @@ async function startLocal(): Promise<PGlite> {
         await db.query<{ name: string }>("select name from schema_migrations")
       ).rows.map((r) => r.name),
     );
-    // Top-level Postgres migrations only (skip migrations/d1)
     const topLevel = (await readdir("migrations").catch(() => [])).filter(
       (f) => f.endsWith(".sql"),
     );

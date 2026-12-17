@@ -1,16 +1,26 @@
 import { DbUnavailableError } from "./db";
 
-export type AuthErrorCode =
+export type ApiErrorCode =
   | "invalid_json"
   | "invalid_input"
   | "invalid_credentials"
   | "email_taken"
   | "db_unavailable"
   | "forbidden"
-  | "server_error";
+  | "server_error"
+  | "missing_fields"
+  | "invalid_guess"
+  | "invalid_token"
+  | "game_not_found"
+  | "game_finished"
+  | "round_conflict"
+  | "round_failed";
+
+/** @deprecated alias — auth routes used AuthErrorCode */
+export type AuthErrorCode = ApiErrorCode;
 
 export function jsonError(
-  code: AuthErrorCode,
+  code: ApiErrorCode,
   error: string,
   status: number,
 ): Response {
@@ -28,6 +38,20 @@ export function fromUnknownDbError(err: unknown): Response {
       503,
     );
   }
-  console.error("auth/db error", err instanceof Error ? err.message : "unknown");
+  const message = err instanceof Error ? err.message : "unknown";
+  console.error("db error", message);
+  if (/UNIQUE constraint failed:\s*rounds\.game_id/i.test(message)) {
+    return jsonError(
+      "round_conflict",
+      "This round was already saved. Continue to the next artifact or start a new game.",
+      409,
+    );
+  }
+  if (/Game already finished/i.test(message)) {
+    return jsonError("game_finished", "This game is already finished.", 400);
+  }
+  if (/Game already has max rounds/i.test(message)) {
+    return jsonError("game_finished", "This game already has all rounds.", 400);
+  }
   return jsonError("server_error", "Server error", 500);
 }

@@ -4,6 +4,7 @@
   // set them in the dashboard: Build = `npm run cf:build`, Deploy = `npx wrangler deploy`.
   // Do NOT use plain `npm run build` on Cloudflare (that skips OpenNext).
   "$schema": "node_modules/wrangler/config-schema.json",
+  // Public URL: https://artefactum.yyygggaaarrr.workers.dev (no trailing s)
   "name": "artefactum",
   "main": ".open-next/worker.js",
   "compatibility_date": "2026-12-17",
