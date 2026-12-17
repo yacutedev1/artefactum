@@ -1,4 +1,5 @@
 import { randomUUID } from "crypto";
+import { CLASSIC_MODE, type GameMode } from "../game-modes";
 import { encodeAnswer } from "../token";
 import type { ArtifactAnswer, ArtifactRound, CatalogStats, MuseumSource } from "../types";
 import {
@@ -36,16 +37,24 @@ function toRound(pick: PickResult): ArtifactRound {
   };
 }
 
-export async function fetchRandomArtifact(): Promise<ArtifactRound> {
-  const order: Array<"met" | "cleveland"> =
-    Math.random() < 0.5 ? ["met", "cleveland"] : ["cleveland", "met"];
+function museumOrder(mode: GameMode): Array<"met" | "cleveland"> {
+  if (mode.museum === "met") return ["met"];
+  if (mode.museum === "cleveland") return ["cleveland"];
+  return Math.random() < 0.5 ? ["met", "cleveland"] : ["cleveland", "met"];
+}
 
+export async function fetchRandomArtifact(
+  mode: GameMode = CLASSIC_MODE,
+): Promise<ArtifactRound> {
+  const order = museumOrder(mode);
   const errors: string[] = [];
 
   for (const source of order) {
     try {
       const pick =
-        source === "met" ? await fetchMetArtifact() : await fetchClevelandArtifact();
+        source === "met"
+          ? await fetchMetArtifact(14, mode)
+          : await fetchClevelandArtifact(12, mode);
       if (!pick) {
         errors.push(`${source}: empty`);
         continue;
@@ -60,8 +69,8 @@ export async function fetchRandomArtifact(): Promise<ArtifactRound> {
     try {
       const pick =
         source === "met"
-          ? await fetchMetArtifact(20)
-          : await fetchClevelandArtifact(16);
+          ? await fetchMetArtifact(24, mode)
+          : await fetchClevelandArtifact(20, mode);
       if (!pick) continue;
       return toRound(pick);
     } catch {

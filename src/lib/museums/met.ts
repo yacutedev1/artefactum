@@ -1,3 +1,8 @@
+import {
+  matchesMode,
+  searchQueriesForMode,
+  type GameMode,
+} from "../game-modes";
 import { resolvePlace, eraHintFromYear } from "../places";
 import type { ArtifactAnswer } from "../types";
 
@@ -35,29 +40,6 @@ type MetObject = {
   classification?: string;
   isPublicDomain?: boolean;
 };
-
-const GEO_QUERIES = [
-  "Egypt",
-  "China",
-  "Japan",
-  "Greece",
-  "Rome",
-  "Persia",
-  "India",
-  "Mexico",
-  "Peru",
-  "France",
-  "Italy",
-  "Africa",
-  "Korea",
-  "Turkey",
-  "Syria",
-  "Iraq",
-  "Netherlands",
-  "Spain",
-  "Britain",
-  "Oceania",
-];
 
 async function fetchJson<T>(url: string): Promise<T> {
   const res = await fetch(url, {
@@ -137,10 +119,33 @@ export async function fetchMetCatalogTotal(): Promise<number> {
   return probe.total || 0;
 }
 
-export async function fetchMetArtifact(attempts = 12): Promise<MetPick | null> {
-  const query = GEO_QUERIES[Math.floor(Math.random() * GEO_QUERIES.length)];
+function buildMetSearchUrl(query: string, limit: number, offset: number): string {
+  // Prefer geoLocation for place-ish queries; fall back to q when query has object-type words.
+  const params = new URLSearchParams({
+    hasImages: "true",
+    isPublicDomain: "true",
+    limit: String(limit),
+    offset: String(offset),
+  });
+  const parts = query.trim().split(/\s+/);
+  if (parts.length === 1) {
+    params.set("geoLocation", query);
+  } else {
+    params.set("geoLocation", parts[0]!);
+    params.set("q", parts.slice(1).join(" "));
+  }
+  return `${MET_SEARCH}?${params.toString()}`;
+}
+
+export async function fetchMetArtifact(
+  attempts = 12,
+  mode?: GameMode,
+): Promise<MetPick | null> {
+  const queries = searchQueriesForMode(mode ?? { museum: "both", region: "any", culture: "any", scoring: "both", era: "any", objectType: "any", rounds: 10 });
+  const query = queries[Math.floor(Math.random() * queries.length)]!;
+
   const probe = await fetchJson<{ total: number; objectIDs: number[] | null }>(
-    `${MET_SEARCH}?hasImages=true&isPublicDomain=true&geoLocation=${encodeURIComponent(query)}&limit=1&offset=0`,
+    buildMetSearchUrl(query, 1, 0),
   );
 
   const total = Math.min(probe.total || 0, 9900);
@@ -148,11 +153,13 @@ export async function fetchMetArtifact(attempts = 12): Promise<MetPick | null> {
 
   const offset = Math.floor(Math.random() * Math.max(1, total - 50));
   const search = await fetchJson<{ total: number; objectIDs: number[] | null }>(
-    `${MET_SEARCH}?hasImages=true&isPublicDomain=true&geoLocation=${encodeURIComponent(query)}&limit=50&offset=${offset}`,
+    buildMetSearchUrl(query, 50, offset),
   );
 
   const ids = search.objectIDs;
   if (!ids?.length) return null;
+
+  const activeMode = mode;
 
   for (let i = 0; i < attempts; i++) {
     const id = ids[Math.floor(Math.random() * ids.length)];
@@ -166,6 +173,23 @@ export async function fetchMetArtifact(attempts = 12): Promise<MetPick | null> {
 
       const place = resolvePlace(placeParts(obj));
       if (!place) continue;
+
+      if (
+        activeMode &&
+        !matchesMode(activeMode, {
+          year: years.year,
+          placeRegion: place.region,
+          placeLabel: place.label,
+          cultureText: obj.culture,
+          medium: obj.medium,
+          classification: obj.classification,
+          objectName: obj.objectName,
+          department: obj.department,
+          title: obj.title,
+        })
+      ) {
+        continue;
+      }
 
       const title = (obj.title || obj.objectName || "Untitled").trim();
       if (title.length < 2) continue;

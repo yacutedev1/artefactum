@@ -8,8 +8,15 @@ import AuthPanel from "./AuthPanel";
 import GameResults from "./GameResults";
 import LanguageToggle from "./LanguageToggle";
 import Leaderboard from "./Leaderboard";
+import ModePicker from "./ModePicker";
 import YearTimeline from "./YearTimeline";
-import { ROUNDS_PER_GAME } from "@/lib/game-config";
+import {
+  CLASSIC_MODE,
+  MODE_STORAGE_KEY,
+  modeKey,
+  normalizeMode,
+  type GameMode,
+} from "@/lib/game-modes";
 import {
   formatCount,
   GUEST_GAME_KEY,
@@ -74,12 +81,28 @@ export default function ArtefactumGame() {
   const [gameFinished, setGameFinished] = useState(false);
   const [leaderboard, setLeaderboard] = useState<LeaderboardEntry[]>([]);
   const [leaderboardLoading, setLeaderboardLoading] = useState(true);
+  const [leaderboardScope, setLeaderboardScope] = useState<"all" | "mode">(
+    "all",
+  );
   const [loadingGameId, setLoadingGameId] = useState<string | null>(null);
+  const [mode, setMode] = useState<GameMode>(CLASSIC_MODE);
 
   useEffect(() => {
     try {
       const saved = localStorage.getItem(LANG_STORAGE_KEY) as Locale | null;
       if (saved === "ru" || saved === "en") setLocale(saved);
+      const savedMode = localStorage.getItem(MODE_STORAGE_KEY);
+      if (savedMode) setMode(normalizeMode(JSON.parse(savedMode)));
+    } catch {
+      /* ignore */
+    }
+  }, []);
+
+  const changeMode = useCallback((next: GameMode) => {
+    const normalized = normalizeMode(next);
+    setMode(normalized);
+    try {
+      localStorage.setItem(MODE_STORAGE_KEY, JSON.stringify(normalized));
     } catch {
       /* ignore */
     }
@@ -123,7 +146,11 @@ export default function ArtefactumGame() {
   const loadLeaderboard = useCallback(async () => {
     setLeaderboardLoading(true);
     try {
-      const res = await fetch("/api/leaderboard", { cache: "no-store" });
+      const qs =
+        leaderboardScope === "mode"
+          ? `?scope=mode&modeKey=${encodeURIComponent(modeKey(mode))}`
+          : "";
+      const res = await fetch(`/api/leaderboard${qs}`, { cache: "no-store" });
       if (!res.ok) {
         setLeaderboard([]);
         return;
@@ -135,7 +162,7 @@ export default function ArtefactumGame() {
     } finally {
       setLeaderboardLoading(false);
     }
-  }, []);
+  }, [leaderboardScope, mode]);
 
   useEffect(() => {
     void loadLeaderboard();
@@ -206,13 +233,20 @@ export default function ArtefactumGame() {
     setRoundScores([]);
     resetRoundState();
     try {
-      const startRes = await fetch("/api/games/start", { method: "POST" });
+      const startRes = await fetch("/api/games/start", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ mode }),
+      });
       const startData = await startRes.json();
       if (!startRes.ok) throw new Error(startData.error || "start failed");
       const nextGame = startData.game as PublicGameStat;
       setGame(nextGame);
 
-      const res = await fetch("/api/artifact", { cache: "no-store" });
+      const res = await fetch(
+        `/api/artifact?gameId=${encodeURIComponent(nextGame.id)}`,
+        { cache: "no-store" },
+      );
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || "load failed");
       setArtifact(data as ArtifactRound);
@@ -224,7 +258,7 @@ export default function ArtefactumGame() {
     } finally {
       setLoading(false);
     }
-  }, [locale, persistGuestSnapshot]);
+  }, [locale, persistGuestSnapshot, mode]);
 
   const loadNextArtifact = useCallback(async () => {
     if (!game || gameFinished) return;
@@ -232,7 +266,10 @@ export default function ArtefactumGame() {
     setError(null);
     resetRoundState();
     try {
-      const res = await fetch("/api/artifact", { cache: "no-store" });
+      const res = await fetch(
+        `/api/artifact?gameId=${encodeURIComponent(game.id)}`,
+        { cache: "no-store" },
+      );
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || "load failed");
       setArtifact(data as ArtifactRound);
@@ -279,23 +316,32 @@ export default function ArtefactumGame() {
     [locale],
   );
 
+  const activeScoring =
+    game?.mode?.scoring ?? mode.scoring;
+  const needPlace = activeScoring !== "time";
+  const needTime = activeScoring !== "place";
+
   const submitGuess = useCallback(async () => {
-    if (!artifact || !guess || !game || submitting) return;
+    if (!artifact || !game || submitting) return;
+    if (needPlace && !guess) return;
     setSubmitting(true);
     try {
+      const payload: Record<string, unknown> = {
+        gameId: game.id,
+        token: artifact.token,
+        hintsUsed,
+        artifactTitle: artifact.title,
+        artifactSource: artifact.source,
+      };
+      if (needPlace && guess) {
+        payload.lat = guess.lat;
+        payload.lng = guess.lng;
+      }
+      if (needTime) payload.year = year;
       const res = await fetch("/api/games/round", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          gameId: game.id,
-          token: artifact.token,
-          lat: guess.lat,
-          lng: guess.lng,
-          year,
-          hintsUsed,
-          artifactTitle: artifact.title,
-          artifactSource: artifact.source,
-        }),
+        body: JSON.stringify(payload),
       });
       let data: ScoreRoundResponse & { error?: string; code?: string } =
         {} as ScoreRoundResponse;
@@ -341,6 +387,8 @@ export default function ArtefactumGame() {
     loadHistory,
     loadLeaderboard,
     mapRoundError,
+    needPlace,
+    needTime,
   ]);
 
   useEffect(() => {
@@ -353,14 +401,18 @@ export default function ArtefactumGame() {
     return () => window.clearTimeout(id);
   }, [phase, result]);
 
-  const canGuess = Boolean(guess) && phase === "playing" && !loading;
+  const roundsPerGame = game?.roundsPerGame ?? mode.rounds;
+  const canGuess =
+    phase === "playing" && !loading && (!needPlace || Boolean(guess));
 
   const scoreTone = useMemo(() => {
     if (!result) return "";
-    if (result.total >= 8500) return "perfect";
-    if (result.total >= 5000) return "close";
+    const maxLike = activeScoring === "both" ? 8500 : 4000;
+    const closeLike = activeScoring === "both" ? 5000 : 2500;
+    if (result.total >= maxLike) return "perfect";
+    if (result.total >= closeLike) return "close";
     return "far";
-  }, [result]);
+  }, [result, activeScoring]);
 
   const showStickyAction =
     phase === "playing" || (phase === "revealed" && Boolean(result));
@@ -370,7 +422,7 @@ export default function ArtefactumGame() {
   const displayRound =
     phase === "revealed"
       ? (game?.roundCount ?? 1)
-      : Math.min(Math.max(currentRoundNumber, 1), ROUNDS_PER_GAME);
+      : Math.min(Math.max(currentRoundNumber, 1), roundsPerGame);
 
   const goHome = () => {
     setPhase("landing");
@@ -438,7 +490,7 @@ export default function ArtefactumGame() {
                 {" · "}
                 {t(locale, "roundOf", {
                   i: displayRound,
-                  n: ROUNDS_PER_GAME,
+                  n: roundsPerGame,
                 })}
               </p>
             )}
@@ -473,7 +525,9 @@ export default function ArtefactumGame() {
               : t(locale, "catalogLoading")}
           </p>
           <p className="play-limit">
-            {t(locale, user ? "playLimitSignedIn" : "playLimit")}
+            {t(locale, user ? "playLimitSignedIn" : "playLimit", {
+              n: mode.rounds,
+            })}
           </p>
           {user ? (
             <p className="guest-note">
@@ -484,6 +538,7 @@ export default function ArtefactumGame() {
           ) : (
             <p className="guest-note">{t(locale, "guestNote")}</p>
           )}
+          <ModePicker locale={locale} mode={mode} onChange={changeMode} />
           <div className="landing-cta">
             <button
               type="button"
@@ -513,6 +568,8 @@ export default function ArtefactumGame() {
             entries={leaderboard}
             loading={leaderboardLoading}
             highlightUserId={user?.id}
+            scope={leaderboardScope}
+            onScopeChange={setLeaderboardScope}
           />
         </section>
       )}
@@ -590,31 +647,54 @@ export default function ArtefactumGame() {
           </section>
 
           <section className="guess-pane">
-            <div className="map-wrap">
-              <GuessMap
-                guess={guess}
-                answer={
-                  result
-                    ? { lat: result.answer.lat, lng: result.answer.lng }
-                    : null
-                }
-                onPick={(lat, lng) => {
-                  if (phase === "playing") setGuess({ lat, lng });
-                }}
-                interactive={phase === "playing"}
-              />
-              {phase === "playing" && !guess && (
-                <p className="map-hint">{t(locale, "dropPin")}</p>
-              )}
-            </div>
+            {needPlace ? (
+              <div className="map-wrap">
+                <GuessMap
+                  guess={guess}
+                  answer={
+                    result
+                      ? { lat: result.answer.lat, lng: result.answer.lng }
+                      : null
+                  }
+                  onPick={(lat, lng) => {
+                    if (phase === "playing") setGuess({ lat, lng });
+                  }}
+                  interactive={phase === "playing"}
+                />
+                {phase === "playing" && !guess && (
+                  <p className="map-hint">{t(locale, "dropPin")}</p>
+                )}
+              </div>
+            ) : (
+              phase === "playing" && (
+                <p className="mode-scoring-hint">{t(locale, "timeOnlyHint")}</p>
+              )
+            )}
 
-            <YearTimeline
-              value={year}
-              onChange={setYear}
-              disabled={phase !== "playing"}
-              label={t(locale, "pickYear")}
-              formatYear={(y) => formatYear(y, locale)}
-            />
+            {needTime ? (
+              <YearTimeline
+                value={year}
+                onChange={setYear}
+                disabled={phase !== "playing"}
+                label={t(locale, "pickYear")}
+                formatYear={(y) => formatYear(y, locale)}
+              />
+            ) : (
+              phase === "playing" && (
+                <p className="mode-scoring-hint">{t(locale, "placeOnlyHint")}</p>
+              )
+            )}
+
+            {phase === "revealed" && result && !needPlace && (
+              <div className="map-wrap">
+                <GuessMap
+                  guess={null}
+                  answer={{ lat: result.answer.lat, lng: result.answer.lng }}
+                  onPick={() => {}}
+                  interactive={false}
+                />
+              </div>
+            )}
 
             {phase === "playing" && artifact && (
               <div className="hints-row">
@@ -663,14 +743,18 @@ export default function ArtefactumGame() {
                   <span className="reveal__label">{t(locale, "score")}</span>
                 </div>
                 <div className="reveal__breakdown">
-                  <p>
-                    {t(locale, "geo")}: {result.geoScore} · {result.distanceKm}{" "}
-                    {t(locale, "km")}
-                  </p>
-                  <p>
-                    {t(locale, "time")}: {result.timeScore} ·{" "}
-                    {t(locale, "yearOff")}: {result.yearDelta}
-                  </p>
+                  {needPlace && (
+                    <p>
+                      {t(locale, "geo")}: {result.geoScore} ·{" "}
+                      {result.distanceKm} {t(locale, "km")}
+                    </p>
+                  )}
+                  {needTime && (
+                    <p>
+                      {t(locale, "time")}: {result.timeScore} ·{" "}
+                      {t(locale, "yearOff")}: {result.yearDelta}
+                    </p>
+                  )}
                   {result.hintPenalty > 0 && (
                     <p>{t(locale, "hintCost", { n: result.hintPenalty })}</p>
                   )}

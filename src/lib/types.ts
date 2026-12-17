@@ -92,6 +92,40 @@ export type LeaderboardEntry = {
   avgScore: number;
 };
 
+export type PublicGameMode = {
+  museum: "both" | "met" | "cleveland";
+  region:
+    | "any"
+    | "asia"
+    | "europe"
+    | "africa"
+    | "americas"
+    | "west-asia"
+    | "oceania";
+  culture:
+    | "any"
+    | "egypt"
+    | "china"
+    | "japan"
+    | "greece"
+    | "rome"
+    | "india"
+    | "mesoamerica"
+    | "andes"
+    | "persia"
+    | "africa";
+  scoring: "both" | "place" | "time";
+  era: "any" | "ancient" | "medieval" | "modern";
+  objectType:
+    | "any"
+    | "ceramics"
+    | "painting"
+    | "sculpture"
+    | "textile"
+    | "metalwork";
+  rounds: 5 | 10;
+};
+
 export type PublicGameStat = {
   id: string;
   status: string;
@@ -104,6 +138,8 @@ export type PublicGameStat = {
   worstRoundScore: number | null;
   startedAt: string;
   finishedAt: string | null;
+  mode?: PublicGameMode;
+  modeKey?: string;
 };
 
 export type ScoreRoundResponse = ScoreResult & {

@@ -7,14 +7,13 @@ export async function GET() {
     {
       ok: true,
       app: "artefactum",
-      api: "2026-12-17-map-lk-leaderboard",
+      api: "2026-12-17-game-modes",
       features: [
         "d1-placeholder-remap",
-        "round-max-from-db",
-        "typed-round-errors",
         "results-map",
         "account-history-detail",
         "leaderboard",
+        "game-modes",
       ],
     },
     { headers: { "Cache-Control": "no-store" } },

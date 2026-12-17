@@ -46,14 +46,16 @@ export function scoreGuess(input: {
   answerLng: number;
   answerYear: number;
   hintsUsed: HintId[];
+  scoring?: "both" | "place" | "time";
 }): Omit<ScoreResult, "answer"> {
+  const scoring = input.scoring ?? "both";
   const distance = distanceKm(
     { lat: input.guessLat, lng: input.guessLng },
     { lat: input.answerLat, lng: input.answerLng },
   );
   const yearDelta = Math.abs(input.guessYear - input.answerYear);
-  const g = geoScore(distance);
-  const t = timeScore(yearDelta);
+  const g = scoring === "time" ? 0 : geoScore(distance);
+  const t = scoring === "place" ? 0 : timeScore(yearDelta);
   const penalty = hintPenalty(input.hintsUsed);
   return {
     geoScore: g,

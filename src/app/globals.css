@@ -1516,6 +1516,87 @@ button {
   gap: 0.55rem;
 }
 
+.mode-picker {
+  width: min(100%, 36rem);
+  margin: 0.5rem auto 0;
+  text-align: left;
+  display: grid;
+  gap: 0.75rem;
+  padding: 0.85rem 0.9rem;
+  border: 1px solid rgba(212, 178, 119, 0.18);
+  background: rgba(7, 16, 24, 0.45);
+}
+
+.mode-picker h2 {
+  margin: 0;
+  text-align: center;
+  font-family: var(--font-display), Georgia, serif;
+  font-size: 1.15rem;
+  color: var(--brass);
+  font-weight: 500;
+}
+
+.mode-picker__hint {
+  margin: 0;
+  text-align: center;
+  color: var(--fog);
+  font-size: 0.82rem;
+}
+
+.mode-row {
+  display: grid;
+  gap: 0.35rem;
+}
+
+.mode-row__label {
+  margin: 0;
+  color: var(--fog);
+  font-size: 0.78rem;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.mode-row__chips,
+.leaderboard__scope {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+}
+
+.leaderboard__scope {
+  justify-content: center;
+  margin-bottom: 0.55rem;
+}
+
+.mode-chip {
+  min-height: 2.1rem;
+  padding: 0.3rem 0.65rem;
+  border: 1px solid rgba(212, 178, 119, 0.22);
+  background: rgba(7, 16, 24, 0.65);
+  color: var(--fog);
+  cursor: pointer;
+  font-size: 0.82rem;
+}
+
+.mode-chip.is-active {
+  border-color: var(--brass);
+  color: var(--brass-hot);
+  background: rgba(212, 178, 119, 0.14);
+}
+
+.mode-picker__reset {
+  justify-self: center;
+}
+
+.mode-scoring-hint {
+  margin: 0;
+  padding: 0.75rem 0.85rem;
+  border: 1px solid rgba(212, 178, 119, 0.16);
+  background: rgba(7, 16, 24, 0.55);
+  color: var(--fog);
+  font-size: 0.9rem;
+}
+
 @media (max-width: 640px) {
   .topbar__right {
     max-width: 70%;

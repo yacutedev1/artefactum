@@ -36,6 +36,7 @@ API routes (`/api/artifact`, `/api/score`, `/api/image`, `/api/catalog`, `/api/a
 - Guests can play; progress stays in the browser as a fallback.
 - Local/dev uses PGlite (`.pglite/`).
 - Round rows store guess + **answer** lat/lng/year so maps work in results and history (`migrations/002_round_answers.sql` / `migrations/d1/0002_round_answers.sql`).
+- **Game modes** on the home screen (museum / region / culture / era / object type / place-only·time-only / express 5). Persisted on `games.mode_json` + `mode_key` (`migrations/003_game_modes.sql` / `migrations/d1/0003_game_modes.sql`). Leaderboard can filter by current mode.
 
 Scripts:
 
@@ -92,10 +93,11 @@ Auth/register/login need a database. Workers do **not** get Cursor’s `DATABASE
 # database_id a42bceff-03c3-46b5-bfd5-b5110119ca38 (in wrangler.jsonc, binding DB)
 
 # 1) Apply schema to the remote D1 (one-time / after new migrations)
-#    includes 0002_round_answers.sql (answer lat/lng/year for results map)
+#    0002_round_answers.sql — answer lat/lng/year for results map
+#    0003_game_modes.sql — mode_json + mode_key on games
 npx wrangler d1 migrations apply artefactum-db --remote
-# fallback if migration folder not wired in wrangler:
-# npx wrangler d1 execute artefactum-db --remote --file=migrations/d1/0002_round_answers.sql
+# fallback:
+# npx wrangler d1 execute artefactum-db --remote --file=migrations/d1/0003_game_modes.sql
 
 # 2) Redeploy the Worker so the binding + new UI are live
 npm run cf:deploy
@@ -103,7 +105,7 @@ npm run cf:deploy
 
 # 3) Smoke
 curl -s https://artefactum.yyygggaaarrr.workers.dev/api/version
-# expect: "api":"2026-12-17-map-lk-leaderboard"
+# expect: "api":"2026-12-17-game-modes"
 ```
 
 After that, `POST /api/auth/register` and `/api/auth/login` use D1. Cursor Apps keep using Postgres unchanged.

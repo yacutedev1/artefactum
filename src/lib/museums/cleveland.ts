@@ -1,3 +1,8 @@
+import {
+  matchesMode,
+  searchQueriesForMode,
+  type GameMode,
+} from "../game-modes";
 import { resolvePlace, eraHintFromYear } from "../places";
 import type { ArtifactAnswer } from "../types";
 
@@ -48,7 +53,6 @@ async function fetchJson<T>(url: string): Promise<T> {
 
 function bestFromSet(set?: CmaImageSet | null): string | null {
   if (!set) return null;
-  // Prefer print (high-res jpeg) over web; skip TIFF full.
   return set.print?.url || set.web?.url || null;
 }
 
@@ -102,21 +106,6 @@ export type ClevelandPick = {
   answer: ArtifactAnswer;
 };
 
-const CMA_QUERIES = [
-  "china",
-  "egypt",
-  "japan",
-  "greece",
-  "india",
-  "mexico",
-  "africa",
-  "france",
-  "italy",
-  "peru",
-  "korea",
-  "iran",
-];
-
 export async function fetchClevelandCatalogTotal(): Promise<number> {
   const probe = await fetchJson<ClevelandResponse>(
     `${CMA}/?has_image=1&limit=1&skip=0`,
@@ -124,8 +113,22 @@ export async function fetchClevelandCatalogTotal(): Promise<number> {
   return probe.info?.total ?? 0;
 }
 
-export async function fetchClevelandArtifact(attempts = 10): Promise<ClevelandPick | null> {
-  const q = CMA_QUERIES[Math.floor(Math.random() * CMA_QUERIES.length)];
+export async function fetchClevelandArtifact(
+  attempts = 10,
+  mode?: GameMode,
+): Promise<ClevelandPick | null> {
+  const queries = searchQueriesForMode(
+    mode ?? {
+      museum: "both",
+      region: "any",
+      culture: "any",
+      scoring: "both",
+      era: "any",
+      objectType: "any",
+      rounds: 10,
+    },
+  );
+  const q = queries[Math.floor(Math.random() * queries.length)]!;
   const probe = await fetchJson<ClevelandResponse>(
     `${CMA}/?has_image=1&limit=1&skip=0&q=${encodeURIComponent(q)}`,
   );
@@ -154,6 +157,23 @@ export async function fetchClevelandArtifact(attempts = 10): Promise<ClevelandPi
         art.department,
       ]);
       if (!place) continue;
+
+      if (
+        mode &&
+        !matchesMode(mode, {
+          year: years.year,
+          placeRegion: place.region,
+          placeLabel: place.label,
+          cultureText: cultureBits.join(" "),
+          medium: art.technique,
+          type: art.type,
+          technique: art.technique,
+          department: art.department,
+          title: art.title,
+        })
+      ) {
+        continue;
+      }
 
       const title = (art.title || "Untitled").trim();
       if (title.length < 2) continue;

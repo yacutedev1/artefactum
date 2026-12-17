@@ -1,6 +1,13 @@
 import { randomUUID } from "node:crypto";
 import { sql } from "./db";
-import { HISTORY_LIMIT, LEADERBOARD_LIMIT, ROUNDS_PER_GAME } from "./game-config";
+import { HISTORY_LIMIT, LEADERBOARD_LIMIT } from "./game-config";
+import {
+  CLASSIC_MODE,
+  modeKey,
+  normalizeMode,
+  parseModeJson,
+  type GameMode,
+} from "./game-modes";
 
 export type GameRow = {
   id: string;
@@ -14,6 +21,8 @@ export type GameRow = {
   worst_round_score: number | null;
   started_at: string | Date;
   finished_at: string | Date | null;
+  mode_json?: string | null;
+  mode_key?: string | null;
 };
 
 export type RoundInput = {
@@ -47,6 +56,8 @@ export type PublicGame = {
   worstRoundScore: number | null;
   startedAt: string;
   finishedAt: string | null;
+  mode: GameMode;
+  modeKey: string;
 };
 
 export type PublicRound = {
@@ -180,13 +191,18 @@ function roundFromInput(roundNumber: number, input: RoundInput): PublicRound {
   };
 }
 
+export function gameModeOf(row: GameRow): GameMode {
+  return parseModeJson(row.mode_json);
+}
+
 export function toPublicGame(row: GameRow): PublicGame {
   const g = normalizeGameRow(row);
+  const mode = gameModeOf(g);
   return {
     id: g.id,
     status: g.status,
     roundCount: g.round_count,
-    roundsPerGame: ROUNDS_PER_GAME,
+    roundsPerGame: mode.rounds,
     totalScore: g.total_score,
     avgGeo: g.avg_geo,
     avgTime: g.avg_time,
@@ -194,6 +210,8 @@ export function toPublicGame(row: GameRow): PublicGame {
     worstRoundScore: g.worst_round_score,
     startedAt: iso(g.started_at)!,
     finishedAt: iso(g.finished_at),
+    mode,
+    modeKey: g.mode_key || modeKey(mode),
   };
 }
 
@@ -204,12 +222,18 @@ function publicLabel(displayName: string | null, email: string): string {
   return local.slice(0, 32);
 }
 
-export async function startGame(userId: string | null): Promise<GameRow> {
+export async function startGame(
+  userId: string | null,
+  modeInput?: unknown,
+): Promise<GameRow> {
   const id = randomUUID();
+  const mode = normalizeMode(modeInput ?? CLASSIC_MODE);
+  const key = modeKey(mode);
+  const modeJson = JSON.stringify(mode);
   await sql(
-    `insert into games (id, user_id, status, round_count, total_score)
-     values ($1, $2, 'active', 0, 0)`,
-    [id, userId],
+    `insert into games (id, user_id, status, round_count, total_score, mode_json, mode_key)
+     values ($1, $2, 'active', 0, 0, $3, $4)`,
+    [id, userId, modeJson, key],
   );
   const rows = await sql<GameRow>(`select * from games where id = $1`, [id]);
   return normalizeGameRow(rows[0]!);
@@ -277,8 +301,9 @@ export async function recordRound(
     `select coalesce(max(round_number), 0) as m from rounds where game_id = $1`,
     [game.id],
   );
+  const roundsTarget = gameModeOf(game).rounds;
   const already = num(maxRows[0]?.m);
-  if (already >= ROUNDS_PER_GAME) {
+  if (already >= roundsTarget) {
     throw new Error("Game already has max rounds");
   }
   const roundNumber = already + 1;
@@ -314,7 +339,7 @@ export async function recordRound(
     ],
   );
 
-  const finished = roundNumber >= ROUNDS_PER_GAME;
+  const finished = roundNumber >= roundsTarget;
   if (finished) {
     const stats = await sql<{
       total_score: number;
@@ -403,30 +428,56 @@ export async function listUserGames(userId: string): Promise<PublicGame[]> {
   return rows.map(toPublicGame);
 }
 
-export async function listLeaderboard(): Promise<LeaderboardEntry[]> {
-  const rows = await sql<{
-    user_id: string;
-    display_name: string | null;
-    email: string;
-    games: number | string;
-    total_score: number | string;
-    avg_score: number | string;
-  }>(
-    `select
-       u.id as user_id,
-       u.display_name,
-       u.email,
-       count(*) as games,
-       cast(coalesce(sum(g.total_score), 0) as integer) as total_score,
-       avg(g.total_score) as avg_score
-     from games g
-     inner join users u on u.id = g.user_id
-     where g.status = 'finished' and g.user_id is not null
-     group by u.id, u.display_name, u.email
-     order by total_score desc, avg_score desc
-     limit $1`,
-    [LEADERBOARD_LIMIT],
-  );
+export async function listLeaderboard(
+  filterModeKey?: string | null,
+): Promise<LeaderboardEntry[]> {
+  const rows = filterModeKey
+    ? await sql<{
+        user_id: string;
+        display_name: string | null;
+        email: string;
+        games: number | string;
+        total_score: number | string;
+        avg_score: number | string;
+      }>(
+        `select
+           u.id as user_id,
+           u.display_name,
+           u.email,
+           count(*) as games,
+           cast(coalesce(sum(g.total_score), 0) as integer) as total_score,
+           avg(g.total_score) as avg_score
+         from games g
+         inner join users u on u.id = g.user_id
+         where g.status = 'finished' and g.user_id is not null and g.mode_key = $1
+         group by u.id, u.display_name, u.email
+         order by total_score desc, avg_score desc
+         limit $2`,
+        [filterModeKey, LEADERBOARD_LIMIT],
+      )
+    : await sql<{
+        user_id: string;
+        display_name: string | null;
+        email: string;
+        games: number | string;
+        total_score: number | string;
+        avg_score: number | string;
+      }>(
+        `select
+           u.id as user_id,
+           u.display_name,
+           u.email,
+           count(*) as games,
+           cast(coalesce(sum(g.total_score), 0) as integer) as total_score,
+           avg(g.total_score) as avg_score
+         from games g
+         inner join users u on u.id = g.user_id
+         where g.status = 'finished' and g.user_id is not null
+         group by u.id, u.display_name, u.email
+         order by total_score desc, avg_score desc
+         limit $1`,
+        [LEADERBOARD_LIMIT],
+      );
 
   return rows.map((r, i) => ({
     rank: i + 1,

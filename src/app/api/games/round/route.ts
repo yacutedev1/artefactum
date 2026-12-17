@@ -1,7 +1,13 @@
 import { fromUnknownDbError, jsonError } from "@/lib/api-errors";
 import { assertSameOrigin, getCurrentUser } from "@/lib/auth";
 import { DbUnavailableError } from "@/lib/db";
-import { getGameForUser, listRounds, recordRound, toPublicGame } from "@/lib/games";
+import {
+  gameModeOf,
+  getGameForUser,
+  listRounds,
+  recordRound,
+  toPublicGame,
+} from "@/lib/games";
 import { scoreGuess } from "@/lib/scoring";
 import { decodeAnswer } from "@/lib/token";
 import type { HintId } from "@/lib/types";
@@ -36,20 +42,6 @@ export async function POST(request: Request) {
       400,
     );
   }
-  if (
-    typeof body.lat !== "number" ||
-    typeof body.lng !== "number" ||
-    typeof body.year !== "number" ||
-    !Number.isFinite(body.lat) ||
-    !Number.isFinite(body.lng) ||
-    !Number.isFinite(body.year)
-  ) {
-    return jsonError(
-      "invalid_guess",
-      "Invalid guess: place a map pin and choose a year.",
-      400,
-    );
-  }
 
   const answer = decodeAnswer(body.token);
   if (!answer) {
@@ -71,18 +63,49 @@ export async function POST(request: Request) {
       );
     }
 
+    const mode = gameModeOf(game);
+    const needPlace = mode.scoring !== "time";
+    const needTime = mode.scoring !== "place";
+
+    const hasLat =
+      typeof body.lat === "number" && Number.isFinite(body.lat);
+    const hasLng =
+      typeof body.lng === "number" && Number.isFinite(body.lng);
+    const hasYear =
+      typeof body.year === "number" && Number.isFinite(body.year);
+
+    if (needPlace && (!hasLat || !hasLng)) {
+      return jsonError(
+        "invalid_guess",
+        "Invalid guess: place a map pin.",
+        400,
+      );
+    }
+    if (needTime && !hasYear) {
+      return jsonError(
+        "invalid_guess",
+        "Invalid guess: choose a year.",
+        400,
+      );
+    }
+
+    const guessLat = needPlace ? body.lat! : answer.lat;
+    const guessLng = needPlace ? body.lng! : answer.lng;
+    const guessYear = needTime ? Math.round(body.year!) : answer.year;
+
     const hints = Array.isArray(body.hintsUsed)
       ? (body.hintsUsed.filter((h) => h === "region" || h === "era") as HintId[])
       : [];
 
     const scored = scoreGuess({
-      guessLat: body.lat,
-      guessLng: body.lng,
-      guessYear: Math.round(body.year),
+      guessLat,
+      guessLng,
+      guessYear,
       answerLat: answer.lat,
       answerLng: answer.lng,
       answerYear: answer.year,
       hintsUsed: hints,
+      scoring: mode.scoring,
     });
 
     const recorded = await recordRound(game, {
@@ -94,9 +117,9 @@ export async function POST(request: Request) {
       totalScore: scored.total,
       distanceKm: scored.distanceKm,
       yearDelta: scored.yearDelta,
-      guessLat: body.lat,
-      guessLng: body.lng,
-      guessYear: Math.round(body.year),
+      guessLat,
+      guessLng,
+      guessYear,
       answerLat: answer.lat,
       answerLng: answer.lng,
       answerYear: answer.year,
