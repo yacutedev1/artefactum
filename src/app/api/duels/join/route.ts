@@ -15,7 +15,7 @@ export async function POST(request: Request) {
   const forbidden = assertSameOrigin(request);
   if (forbidden) return forbidden;
 
-  let body: { code?: string } = {};
+  let body: { code?: string; gameId?: string } = {};
   try {
     body = (await request.json()) as typeof body;
   } catch {
@@ -29,7 +29,11 @@ export async function POST(request: Request) {
     const user = await getCurrentUser();
     const duel = await getDuelByCode(body.code);
     if (!duel) return jsonError("not_found", "Duel not found", 404);
-    const joined = await joinDuel({ duel, userId: user?.id ?? null });
+    const joined = await joinDuel({
+      duel,
+      userId: user?.id ?? null,
+      gameId: body.gameId?.trim() || null,
+    });
     const status = await duelStatus(duel, joined.game.id);
     return Response.json(
       {

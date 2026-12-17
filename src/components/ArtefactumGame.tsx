@@ -9,7 +9,7 @@ import DuelPanel from "./DuelPanel";
 import GameResults from "./GameResults";
 import LanguageToggle from "./LanguageToggle";
 import Leaderboard, { type LeaderboardScope } from "./Leaderboard";
-import ModePicker from "./ModePicker";
+import ModePicker, { type Experience } from "./ModePicker";
 import YearTimeline from "./YearTimeline";
 import {
   CLASSIC_MODE,
@@ -55,6 +55,27 @@ type Phase =
   | "daily";
 
 const GUEST_DAILY_KEY = "artefactum-daily-guest";
+const DUEL_GAME_PREFIX = "artefactum-duel-game:";
+
+function duelGameStorageKey(code: string) {
+  return `${DUEL_GAME_PREFIX}${code.toLowerCase()}`;
+}
+
+function readDuelGameId(code: string): string | null {
+  try {
+    return localStorage.getItem(duelGameStorageKey(code));
+  } catch {
+    return null;
+  }
+}
+
+function writeDuelGameId(code: string, gameId: string) {
+  try {
+    localStorage.setItem(duelGameStorageKey(code), gameId);
+  } catch {
+    /* ignore */
+  }
+}
 
 function formatYear(y: number, locale: Locale): string {
   if (y < 0) {
@@ -112,13 +133,19 @@ export default function ArtefactumGame() {
   const [dailyDayKey, setDailyDayKey] = useState<string | null>(null);
   const [dailyAlready, setDailyAlready] = useState(false);
   const [isDailyPlay, setIsDailyPlay] = useState(false);
+  const [experience, setExperience] = useState<Experience>("classic");
+  const [duelCode, setDuelCode] = useState<string | null>(null);
 
   useEffect(() => {
     try {
       const saved = localStorage.getItem(LANG_STORAGE_KEY) as Locale | null;
       if (saved === "ru" || saved === "en") setLocale(saved);
       const savedMode = localStorage.getItem(MODE_STORAGE_KEY);
-      if (savedMode) setMode(normalizeMode(JSON.parse(savedMode)));
+      if (savedMode) {
+        const normalized = normalizeMode(JSON.parse(savedMode));
+        setMode(normalized);
+        setExperience(normalized.photoOnly ? "photo" : "classic");
+      }
     } catch {
       /* ignore */
     }
@@ -133,6 +160,15 @@ export default function ArtefactumGame() {
       /* ignore */
     }
   }, []);
+
+  const changeExperience = useCallback(
+    (exp: Experience) => {
+      setExperience(exp);
+      if (exp === "photo") changeMode({ ...mode, photoOnly: true });
+      if (exp === "classic") changeMode({ ...mode, photoOnly: false });
+    },
+    [changeMode, mode],
+  );
 
   useEffect(() => {
     let cancelled = false;
@@ -169,9 +205,26 @@ export default function ArtefactumGame() {
     };
   }, []);
 
+  const loadDailyPreview = useCallback(async () => {
+    try {
+      const res = await fetch("/api/daily", { cache: "no-store" });
+      if (!res.ok) return;
+      const data = await res.json();
+      setDailyDayKey((data.dayKey as string) ?? null);
+      setDailyBoard((data.leaderboard as DailyLeaderboardEntry[]) ?? []);
+      setDailyAlready(Boolean(data.alreadyPlayed));
+    } catch {
+      /* ignore */
+    }
+  }, []);
+
   const loadLeaderboard = useCallback(async () => {
     setLeaderboardLoading(true);
     try {
+      if (leaderboardScope === "daily") {
+        await loadDailyPreview();
+        return;
+      }
       let qs = "";
       if (leaderboardScope === "mode") {
         qs = `?scope=mode&modeKey=${encodeURIComponent(modeKey(mode))}`;
@@ -193,11 +246,15 @@ export default function ArtefactumGame() {
     } finally {
       setLeaderboardLoading(false);
     }
-  }, [leaderboardScope, mode]);
+  }, [leaderboardScope, mode, loadDailyPreview]);
 
   useEffect(() => {
     void loadLeaderboard();
   }, [loadLeaderboard]);
+
+  useEffect(() => {
+    void loadDailyPreview();
+  }, [loadDailyPreview]);
 
   const loadHistory = useCallback(async () => {
     try {
@@ -282,6 +339,7 @@ export default function ArtefactumGame() {
     setIsDailyPlay(false);
     setDuelStatus(null);
     setDuelShareUrl(null);
+    setDuelCode(null);
     resetRoundState();
     try {
       const startRes = await fetch("/api/games/start", {
@@ -327,19 +385,22 @@ export default function ArtefactumGame() {
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || "duel failed");
       const nextGame = data.game as PublicGameStat;
+      const code = String(data.code || "");
       setGame(nextGame);
       setArtifact(data.artifact as ArtifactRound);
+      setDuelCode(code || null);
       const share =
         typeof window !== "undefined"
           ? `${window.location.origin}${data.sharePath}`
           : String(data.sharePath);
       setDuelShareUrl(share);
+      if (code) writeDuelGameId(code, nextGame.id);
       setPhase("playing");
       persistGuestSnapshot(nextGame, []);
-      if (data.code) {
-        void refreshDuelStatus(data.code, nextGame.id);
+      if (code) {
+        void refreshDuelStatus(code, nextGame.id);
         try {
-          window.history.replaceState({}, "", `/?duel=${data.code}`);
+          window.history.replaceState({}, "", `/?duel=${code}`);
         } catch {
           /* ignore */
         }
@@ -353,7 +414,9 @@ export default function ArtefactumGame() {
   }, [locale, mode, persistGuestSnapshot, refreshDuelStatus]);
 
   const joinDuel = useCallback(
-    async (code: string) => {
+    async (rawCode: string) => {
+      const code = rawCode.trim();
+      if (!code) return;
       setLoading(true);
       setError(null);
       setGameFinished(false);
@@ -361,24 +424,39 @@ export default function ArtefactumGame() {
       setIsDailyPlay(false);
       resetRoundState();
       try {
+        const existingGameId = readDuelGameId(code);
         const res = await fetch("/api/duels/join", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ code }),
+          body: JSON.stringify({
+            code,
+            gameId: existingGameId || undefined,
+          }),
         });
         const data = await res.json();
-        if (!res.ok) throw new Error(data.error || "join failed");
+        if (!res.ok) throw new Error(data.error || data.code || "join failed");
         const nextGame = data.game as PublicGameStat;
         setGame(nextGame);
         setArtifact(data.artifact as ArtifactRound);
         setDuelStatus((data.status as DuelStatus) ?? null);
+        setDuelCode(String(data.code || code));
         setDuelShareUrl(
           typeof window !== "undefined"
-            ? `${window.location.origin}/?duel=${data.code}`
-            : `/?duel=${data.code}`,
+            ? `${window.location.origin}/?duel=${data.code || code}`
+            : `/?duel=${data.code || code}`,
         );
+        writeDuelGameId(String(data.code || code), nextGame.id);
         setPhase("playing");
         persistGuestSnapshot(nextGame, []);
+        try {
+          window.history.replaceState(
+            {},
+            "",
+            `/?duel=${data.code || code}`,
+          );
+        } catch {
+          /* ignore */
+        }
       } catch {
         setError(t(locale, "error"));
         setPhase("landing");
@@ -394,7 +472,10 @@ export default function ArtefactumGame() {
     try {
       const params = new URLSearchParams(window.location.search);
       const code = params.get("duel");
-      if (code) void joinDuel(code);
+      if (code) {
+        setExperience("duel");
+        void joinDuel(code);
+      }
     } catch {
       /* ignore */
     }
@@ -402,12 +483,24 @@ export default function ArtefactumGame() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [authReady]);
 
+  useEffect(() => {
+    if (!duelCode || !game?.id) return;
+    if (phase !== "playing" && phase !== "revealed" && phase !== "results") {
+      return;
+    }
+    const tick = () => void refreshDuelStatus(duelCode, game.id);
+    tick();
+    const id = window.setInterval(tick, 4000);
+    return () => window.clearInterval(id);
+  }, [duelCode, game?.id, phase, refreshDuelStatus]);
+
   const startDaily = useCallback(async () => {
     setLoading(true);
     setError(null);
     setIsDailyPlay(true);
     setDuelStatus(null);
     setDuelShareUrl(null);
+    setDuelCode(null);
     setGame(null);
     setRoundScores([]);
     setGameFinished(false);
@@ -673,8 +766,12 @@ export default function ArtefactumGame() {
     setRoundScores([]);
     setGameFinished(false);
     setIsDailyPlay(false);
+    setDuelStatus(null);
+    setDuelShareUrl(null);
+    setDuelCode(null);
     resetRoundState();
     void loadLeaderboard();
+    void loadDailyPreview();
     try {
       window.history.replaceState({}, "", "/");
     } catch {
@@ -820,54 +917,50 @@ export default function ArtefactumGame() {
             locale={locale}
             mode={mode}
             onChange={changeMode}
+            experience={experience}
+            onExperience={changeExperience}
             onDaily={startDaily}
-            onDuel={startDuel}
+            onDuelCreate={startDuel}
+            onDuelJoin={joinDuel}
             busy={loading}
           />
-          <div className="landing-cta">
-            <button
-              type="button"
-              className="btn btn-primary btn-cta"
-              disabled={loading || !authReady}
-              onClick={startNewGame}
-            >
-              {user ? t(locale, "play") : t(locale, "playGuest")}
-            </button>
-            {user && (
+          {(experience === "classic" || experience === "photo") && (
+            <div className="landing-cta">
               <button
                 type="button"
-                className="btn btn-ghost"
-                onClick={openAccount}
+                className="btn btn-primary btn-cta"
+                disabled={loading || !authReady}
+                onClick={startNewGame}
               >
-                {t(locale, "openAccount")}
+                {user ? t(locale, "play") : t(locale, "playGuest")}
               </button>
-            )}
-          </div>
+              {user && (
+                <button
+                  type="button"
+                  className="btn btn-ghost"
+                  onClick={openAccount}
+                >
+                  {t(locale, "openAccount")}
+                </button>
+              )}
+            </div>
+          )}
           {!user && authReady && (
             <div className="landing-auth">
               <AuthPanel locale={locale} user={user} onAuth={setUser} />
             </div>
           )}
-          {dailyBoard.length > 0 && (
-            <section className="daily-board">
-              <h2>{t(locale, "dailyBoard")}</h2>
-              <ol>
-                {dailyBoard.slice(0, 8).map((e) => (
-                  <li key={`${e.rank}-${e.displayName}`}>
-                    #{e.rank} {e.displayName} — {formatCount(e.totalScore, locale)}
-                  </li>
-                ))}
-              </ol>
-            </section>
-          )}
           <Leaderboard
             locale={locale}
             entries={leaderboard}
+            dailyEntries={dailyBoard}
+            dailyDayKey={dailyDayKey}
             loading={leaderboardLoading}
             highlightUserId={user?.id}
             scope={leaderboardScope}
             onScopeChange={setLeaderboardScope}
             seasonLabel={seasonLabel}
+            onPlayDaily={startDaily}
           />
         </section>
       )}
@@ -885,16 +978,27 @@ export default function ArtefactumGame() {
       )}
 
       {(phase === "results" || phase === "review") && game && (
-        <GameResults
-          locale={locale}
-          game={game}
-          rounds={roundScores}
-          user={user}
-          mode={phase === "review" ? "review" : "results"}
-          onPlayAgain={startNewGame}
-          onHome={goHome}
-          onAccount={user ? openAccount : undefined}
-        />
+        <>
+          {(duelShareUrl || duelStatus) && (
+            <DuelPanel
+              locale={locale}
+              status={duelStatus}
+              shareUrl={duelShareUrl}
+              onCopy={copyDuel}
+              copied={duelCopied}
+            />
+          )}
+          <GameResults
+            locale={locale}
+            game={game}
+            rounds={roundScores}
+            user={user}
+            mode={phase === "review" ? "review" : "results"}
+            onPlayAgain={startNewGame}
+            onHome={goHome}
+            onAccount={user ? openAccount : undefined}
+          />
+        </>
       )}
 
       {playPhase && (
