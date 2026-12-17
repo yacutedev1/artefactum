@@ -63,7 +63,9 @@ That UI only ships static files. Artefactum’s game calls `/api/*` on every rou
 
 Repo includes `@opennextjs/cloudflare`, `wrangler.jsonc`, and `open-next.config.ts`.
 
-**Workers Builds does not read the build command from `wrangler.jsonc`.** Set it in the dashboard (Settings → Builds). Autofill often picks `npm run build` — that is **wrong** for this app.
+**Workers Builds does not read the build command from `wrangler.jsonc`.** Prefer setting the dashboard explicitly. Autofill often picks `npm run build`.
+
+This repo makes that safe: `npm run build` detects `WORKERS_CI=1` and runs OpenNext (`cf:build`). Locally / on Cursor Apps it still runs `next build` + migrate. `open-next.config.ts` sets `buildCommand: "npx next build"` so OpenNext does not recurse.
 
 #### Exact Cloudflare dashboard fields
 
@@ -74,7 +76,7 @@ Workers & Pages → your Worker → **Settings** → **Build** (or during Connec
 | Git repository | `yacutedev1/artefactum` (or your mirror) |
 | Production branch | `main` |
 | Root directory | `/` (leave empty / project root) |
-| **Build command** | **`npm run cf:build`** |
+| **Build command** | **`npm run cf:build`** (or `npm run build` — both OpenNext on Workers CI) |
 | **Deploy command** | **`npx wrangler deploy`** |
 | Preview command | `npx wrangler versions upload` (or leave default if CF suggests OpenNext-compatible) |
 | Compatibility flags | `nodejs_compat` (also in `wrangler.jsonc`) |
