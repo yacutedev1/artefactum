@@ -1055,6 +1055,15 @@ button {
 
 .landing-history li,
 .results__history li,
+.results__rounds,
+.results__history,
+.results__actions,
+.results__hero,
+.results__grid {
+  min-width: 0;
+  max-width: 100%;
+}
+
 .results__rounds li {
   display: flex;
   justify-content: space-between;
@@ -1063,15 +1072,24 @@ button {
   border: 1px solid rgba(212, 178, 119, 0.16);
   background: rgba(7, 16, 24, 0.55);
   font-size: 0.9rem;
+  min-width: 0;
+}
+
+.results__rounds li strong {
+  flex-shrink: 0;
 }
 
 .results {
   max-width: 40rem;
+  width: 100%;
+  min-width: 0;
   margin: 0 auto;
   padding: 1rem 1.1rem calc(2.5rem + var(--safe-bottom));
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 1.1rem;
   animation: rise 500ms ease both;
+  overflow-x: hidden;
 }
 
 .results__title {
