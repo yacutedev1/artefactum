@@ -24,6 +24,14 @@ Next.js (App Router) + React + Leaflet. UI: Russian / English.
 
 API routes (`/api/artifact`, `/api/score`, `/api/image`, `/api/catalog`) need a **server** (Cursor / OpenNext on Cloudflare Workers / Vercel). No museum API keys required.
 
+Scripts:
+
+| Script | Purpose |
+| --- | --- |
+| `npm run build` | Plain Next.js build (Cursor / local). **Not** for Cloudflare Workers. |
+| `npm run cf:build` | OpenNext Cloudflare Worker bundle (`.open-next/`). **Use this on CF.** |
+| `npm run cf:deploy` | OpenNext build + deploy via Wrangler (CLI). |
+
 ## Live
 
 - Cursor (public): https://artefactum.apps.grok.bot
@@ -34,27 +42,43 @@ API routes (`/api/artifact`, `/api/score`, `/api/image`, `/api/catalog`) need a 
 
 That UI only ships static files. Artefactum’s game calls `/api/*` on every round; a static zip has no server, so fetch / score / image proxy break.
 
-### Cloudflare (Workers + OpenNext) — preferred CF path
+### Cloudflare Workers + OpenNext (Git)
 
-Repo is prepared with `@opennextjs/cloudflare` + `wrangler.jsonc`.
+Repo includes `@opennextjs/cloudflare`, `wrangler.jsonc`, and `open-next.config.ts`.
 
-**Option A — CLI (needs your Cloudflare login/token):**
+**Workers Builds does not read the build command from `wrangler.jsonc`.** Set it in the dashboard (Settings → Builds). Autofill often picks `npm run build` — that is **wrong** for this app.
+
+#### Exact Cloudflare dashboard fields
+
+Workers & Pages → your Worker → **Settings** → **Build** (or during Connect to Git):
+
+| Field | Value |
+| --- | --- |
+| Git repository | `yacutedev1/artefactum` (or your mirror) |
+| Production branch | `main` |
+| Root directory | `/` (leave empty / project root) |
+| **Build command** | **`npm run cf:build`** |
+| **Deploy command** | **`npx wrangler deploy`** |
+| Preview command | `npx wrangler versions upload` (or leave default if CF suggests OpenNext-compatible) |
+| Compatibility flags | `nodejs_compat` (also in `wrangler.jsonc`) |
+
+Do **not** use Build command `npm run build` — that only runs Next and does not produce `.open-next/worker.js`.
+
+After changing Build settings, save and **Retry** the failed build (or push a new commit).
+
+#### CLI (optional)
 
 ```bash
 npm install
-npx wrangler login          # or set CLOUDFLARE_API_TOKEN
+npx wrangler login
 npm run cf:deploy
 ```
 
-**Option B — Dashboard Connect to Git:**
-
-1. Mirror this Origin repo to GitHub/GitLab (Cloudflare’s Git connector does not talk to Origin directly).
-2. Cloudflare Dashboard → **Workers & Pages** → **Create** → connect the Git repo.
-3. Build command: `npm run cf:build`
-4. Deploy/output: OpenNext Worker (not a static asset folder / not drag-drop Upload).
-5. Enable **nodejs_compat** (already set in `wrangler.jsonc`).
-
 No Cloudflare URL is invented here until a successful deploy.
+
+### Syncing GitHub after Origin updates
+
+Cloud agent pushes to Origin (`cursor/artefactum-game-64cc`). If you deploy from GitHub `yacutedev1/artefactum`, pull/push that branch onto GitHub `main` yourself (or re-upload the zip).
 
 ## Develop
 
