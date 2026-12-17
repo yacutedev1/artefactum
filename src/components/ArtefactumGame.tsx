@@ -2,11 +2,12 @@
 
 import dynamic from "next/dynamic";
 import { useCallback, useEffect, useMemo, useState } from "react";
+import ArtifactGallery from "./ArtifactGallery";
 import LanguageToggle from "./LanguageToggle";
 import YearTimeline from "./YearTimeline";
-import { LANG_STORAGE_KEY, t, type Locale } from "@/lib/i18n";
+import { formatCount, LANG_STORAGE_KEY, t, type Locale } from "@/lib/i18n";
 import { HINT_COST } from "@/lib/scoring";
-import type { ArtifactRound, HintId, ScoreResult } from "@/lib/types";
+import type { ArtifactRound, CatalogStats, HintId, ScoreResult } from "@/lib/types";
 
 const GuessMap = dynamic(() => import("./GuessMap"), {
   ssr: false,
@@ -39,6 +40,7 @@ export default function ArtefactumGame() {
   const [sessionScore, setSessionScore] = useState(0);
   const [round, setRound] = useState(0);
   const [submitting, setSubmitting] = useState(false);
+  const [catalog, setCatalog] = useState<CatalogStats | null>(null);
 
   useEffect(() => {
     try {
@@ -47,6 +49,23 @@ export default function ArtefactumGame() {
     } catch {
       /* ignore */
     }
+  }, []);
+
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      try {
+        const res = await fetch("/api/catalog", { cache: "no-store" });
+        const data = await res.json();
+        if (!res.ok || cancelled) return;
+        setCatalog(data as CatalogStats);
+      } catch {
+        /* ignore */
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
   const changeLocale = useCallback((next: Locale) => {
@@ -159,8 +178,16 @@ export default function ArtefactumGame() {
       {phase === "landing" && (
         <section className="landing">
           <h1 className="hero-brand">{t(locale, "brand")}</h1>
-          <p className="hero-line">{t(locale, "tagline")}</p>
-          <p className="hero-sub">{t(locale, "unlimited")}</p>
+          <p className="catalog-line">
+            {catalog
+              ? t(locale, "catalogLine", {
+                  total: formatCount(catalog.total, locale),
+                  met: formatCount(catalog.met, locale),
+                  cleveland: formatCount(catalog.cleveland, locale),
+                })
+              : t(locale, "catalogLoading")}
+          </p>
+          <p className="play-limit">{t(locale, "playLimit")}</p>
           <button
             type="button"
             className="btn btn-primary btn-cta"
@@ -185,14 +212,14 @@ export default function ArtefactumGame() {
             )}
             {artifact && !loading && (
               <>
-                <div className="artifact-frame">
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img
-                    src={artifact.imageUrl}
-                    alt={artifact.title}
-                    className="artifact-image"
-                  />
-                </div>
+                <ArtifactGallery
+                  images={artifact.imageUrls?.length ? artifact.imageUrls : []}
+                  alt={artifact.title}
+                  photoOf={t(locale, "photoOf")}
+                  zoomHint={t(locale, "zoomHint")}
+                  prevLabel={t(locale, "prevPhoto")}
+                  nextLabel={t(locale, "nextPhoto")}
+                />
                 <div className="artifact-meta">
                   <h2 className="artifact-title">{artifact.title}</h2>
                   {artifact.medium && (
@@ -315,7 +342,6 @@ export default function ArtefactumGame() {
               </div>
             )}
 
-            {/* Desktop / in-flow actions; mirrored in sticky bar on small screens */}
             <div className="actions-inline">
               {phase === "playing" && (
                 <button

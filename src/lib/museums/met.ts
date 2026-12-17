@@ -11,6 +11,7 @@ type MetObject = {
   objectURL?: string;
   primaryImage?: string;
   primaryImageSmall?: string;
+  additionalImages?: string[];
   objectBeginDate?: number;
   objectEndDate?: number;
   culture?: string;
@@ -60,11 +61,24 @@ const GEO_QUERIES = [
 
 async function fetchJson<T>(url: string): Promise<T> {
   const res = await fetch(url, {
-    headers: { Accept: "application/json" },
+    headers: {
+      Accept: "application/json",
+      "User-Agent": "Artefactum/1.0 (personal game)",
+    },
     next: { revalidate: 0 },
   });
   if (!res.ok) throw new Error(`Met ${res.status}`);
   return res.json() as Promise<T>;
+}
+
+function collectMetImages(obj: MetObject): string[] {
+  const urls: string[] = [];
+  const push = (u?: string) => {
+    if (u && !urls.includes(u)) urls.push(u);
+  };
+  push(obj.primaryImage || obj.primaryImageSmall);
+  for (const extra of obj.additionalImages || []) push(extra);
+  return urls;
 }
 
 function yearFromMet(obj: MetObject): { year: number; label: string } | null {
@@ -110,11 +124,18 @@ export type MetPick = {
     source: "met";
     title: string;
     medium: string | null;
-    imageUrl: string;
+    imageUrls: string[];
     museumName: string;
   };
   answer: ArtifactAnswer;
 };
+
+export async function fetchMetCatalogTotal(): Promise<number> {
+  const probe = await fetchJson<{ total: number }>(
+    `${MET_SEARCH}?hasImages=true&isPublicDomain=true&limit=1&offset=0`,
+  );
+  return probe.total || 0;
+}
 
 export async function fetchMetArtifact(attempts = 12): Promise<MetPick | null> {
   const query = GEO_QUERIES[Math.floor(Math.random() * GEO_QUERIES.length)];
@@ -137,8 +158,8 @@ export async function fetchMetArtifact(attempts = 12): Promise<MetPick | null> {
     const id = ids[Math.floor(Math.random() * ids.length)];
     try {
       const obj = await fetchJson<MetObject>(`${MET}/objects/${id}`);
-      const image = obj.primaryImage || obj.primaryImageSmall;
-      if (!image || !obj.isPublicDomain) continue;
+      const imageUrls = collectMetImages(obj);
+      if (!imageUrls.length || !obj.isPublicDomain) continue;
 
       const years = yearFromMet(obj);
       if (!years) continue;
@@ -158,7 +179,7 @@ export async function fetchMetArtifact(attempts = 12): Promise<MetPick | null> {
           source: "met",
           title,
           medium: obj.medium || null,
-          imageUrl: image,
+          imageUrls,
           museumName: "The Metropolitan Museum of Art",
         },
         answer: {

@@ -3,7 +3,6 @@ export type Locale = "ru" | "en";
 const strings = {
   en: {
     brand: "Artefactum",
-    tagline: "Guess where and when the artifact was made.",
     play: "Play",
     next: "Next artifact",
     guess: "Lock in guess",
@@ -31,7 +30,6 @@ const strings = {
     langRu: "RU",
     langEn: "EN",
     medium: "Medium",
-    unlimited: "Unlimited free play",
     fromMet: "The Met",
     fromCleveland: "Cleveland Museum of Art",
     perfect: "Exact!",
@@ -39,10 +37,16 @@ const strings = {
     far: "Far afield",
     era: "Era",
     region: "Region",
+    catalogLoading: "Counting the collections…",
+    catalogLine: "{total} open-access artworks with images (Met {met} · Cleveland {cleveland})",
+    playLimit: "Play as many rounds as you like — no daily limit.",
+    photoOf: "{i} / {n}",
+    zoomHint: "Pinch or double-tap to zoom · open fullscreen",
+    prevPhoto: "Previous photo",
+    nextPhoto: "Next photo",
   },
   ru: {
     brand: "Artefactum",
-    tagline: "Угадайте, где и когда создан артефакт.",
     play: "Играть",
     next: "Следующий артефакт",
     guess: "Подтвердить ответ",
@@ -70,7 +74,6 @@ const strings = {
     langRu: "RU",
     langEn: "EN",
     medium: "Материал",
-    unlimited: "Безлимитная игра",
     fromMet: "Метрополитен-музей",
     fromCleveland: "Музей искусства Кливленда",
     perfect: "Точно!",
@@ -78,6 +81,14 @@ const strings = {
     far: "Далеко",
     era: "Эпоха",
     region: "Регион",
+    catalogLoading: "Считаем коллекции…",
+    catalogLine:
+      "{total} предметов искусства с фото в открытом доступе (Мет {met} · Кливленд {cleveland})",
+    playLimit: "Играть можно сколько угодно — лимита раундов нет.",
+    photoOf: "{i} / {n}",
+    zoomHint: "Щипок или двойной тап — зум · на весь экран",
+    prevPhoto: "Предыдущее фото",
+    nextPhoto: "Следующее фото",
   },
 } as const;
 
@@ -87,10 +98,14 @@ export function t(locale: Locale, key: StringKey, vars?: Record<string, string |
   let value: string = strings[locale][key] ?? strings.en[key];
   if (vars) {
     for (const [k, v] of Object.entries(vars)) {
-      value = value.replace(`{${k}}`, String(v));
+      value = value.split(`{${k}}`).join(String(v));
     }
   }
   return value;
 }
 
 export const LANG_STORAGE_KEY = "artefactum-lang";
+
+export function formatCount(n: number, locale: Locale): string {
+  return n.toLocaleString(locale === "ru" ? "ru-RU" : "en-US");
+}

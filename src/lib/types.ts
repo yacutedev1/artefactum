@@ -5,7 +5,8 @@ export type ArtifactPublic = {
   source: MuseumSource;
   title: string;
   medium: string | null;
-  imageUrl: string;
+  /** Proxied image URLs (primary first). */
+  imageUrls: string[];
   museumName: string;
   /** Soft hints (shown only after the player spends points). */
   regionHint: string;
@@ -47,4 +48,11 @@ export type ScoreResult = {
   distanceKm: number;
   yearDelta: number;
   answer: ArtifactAnswer;
+};
+
+export type CatalogStats = {
+  met: number;
+  cleveland: number;
+  total: number;
+  unlimited: true;
 };

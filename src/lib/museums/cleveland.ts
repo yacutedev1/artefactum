@@ -3,6 +3,12 @@ import type { ArtifactAnswer } from "../types";
 
 const CMA = "https://openaccess-api.clevelandart.org/api/artworks";
 
+type CmaImageSet = {
+  web?: { url?: string };
+  print?: { url?: string };
+  full?: { url?: string };
+};
+
 type ClevelandArtwork = {
   id: number;
   accession_number?: string;
@@ -18,11 +24,8 @@ type ClevelandArtwork = {
   department?: string;
   description?: string;
   did_you_know?: string;
-  images?: {
-    web?: { url?: string };
-    print?: { url?: string };
-    full?: { url?: string };
-  } | null;
+  images?: CmaImageSet | null;
+  alternate_images?: CmaImageSet[] | null;
   fun_fact?: string;
 };
 
@@ -33,11 +36,32 @@ type ClevelandResponse = {
 
 async function fetchJson<T>(url: string): Promise<T> {
   const res = await fetch(url, {
-    headers: { Accept: "application/json" },
+    headers: {
+      Accept: "application/json",
+      "User-Agent": "Artefactum/1.0 (personal game)",
+    },
     next: { revalidate: 0 },
   });
   if (!res.ok) throw new Error(`Cleveland ${res.status}`);
   return res.json() as Promise<T>;
+}
+
+function bestFromSet(set?: CmaImageSet | null): string | null {
+  if (!set) return null;
+  // Prefer print (high-res jpeg) over web; skip TIFF full.
+  return set.print?.url || set.web?.url || null;
+}
+
+function collectClevelandImages(art: ClevelandArtwork): string[] {
+  const urls: string[] = [];
+  const push = (u: string | null) => {
+    if (u && !urls.includes(u)) urls.push(u);
+  };
+  push(bestFromSet(art.images));
+  for (const alt of art.alternate_images || []) {
+    push(bestFromSet(alt));
+  }
+  return urls;
 }
 
 function formatYear(y: number): string {
@@ -59,7 +83,6 @@ function yearsFromCma(art: ClevelandArtwork): { year: number; label: string } | 
   if (begin != null) return { year: begin, label: formatYear(begin) };
   if (end != null) return { year: end, label: formatYear(end) };
 
-  // Parse free-text creation_date like "c. 1800" or "1st Century"
   const text = art.creation_date || "";
   const bce = text.match(/(\d{1,4})\s*(B\.?C\.?E?\.?|BC)/i);
   if (bce) return { year: -parseInt(bce[1], 10), label: text };
@@ -73,7 +96,7 @@ export type ClevelandPick = {
     source: "cleveland";
     title: string;
     medium: string | null;
-    imageUrl: string;
+    imageUrls: string[];
     museumName: string;
   };
   answer: ArtifactAnswer;
@@ -94,6 +117,13 @@ const CMA_QUERIES = [
   "iran",
 ];
 
+export async function fetchClevelandCatalogTotal(): Promise<number> {
+  const probe = await fetchJson<ClevelandResponse>(
+    `${CMA}/?has_image=1&limit=1&skip=0`,
+  );
+  return probe.info?.total ?? 0;
+}
+
 export async function fetchClevelandArtifact(attempts = 10): Promise<ClevelandPick | null> {
   const q = CMA_QUERIES[Math.floor(Math.random() * CMA_QUERIES.length)];
   const probe = await fetchJson<ClevelandResponse>(
@@ -110,9 +140,8 @@ export async function fetchClevelandArtifact(attempts = 10): Promise<ClevelandPi
       const art = page.data?.[0];
       if (!art) continue;
 
-      const image =
-        art.images?.web?.url || art.images?.print?.url || art.images?.full?.url;
-      if (!image) continue;
+      const imageUrls = collectClevelandImages(art);
+      if (!imageUrls.length) continue;
 
       const years = yearsFromCma(art);
       if (!years) continue;
@@ -139,7 +168,7 @@ export async function fetchClevelandArtifact(attempts = 10): Promise<ClevelandPi
           source: "cleveland",
           title,
           medium: art.technique || art.type || null,
-          imageUrl: image,
+          imageUrls,
           museumName: "The Cleveland Museum of Art",
         },
         answer: {
@@ -149,7 +178,9 @@ export async function fetchClevelandArtifact(attempts = 10): Promise<ClevelandPi
           yearLabel: years.label || formatYear(years.year),
           placeLabel: place.label,
           description,
-          museumUrl: art.url || `https://www.clevelandart.org/art/${art.accession_number || art.id}`,
+          museumUrl:
+            art.url ||
+            `https://www.clevelandart.org/art/${art.accession_number || art.id}`,
           culture: cultureBits[0] || null,
           regionHint: place.region,
           eraHint: eraHintFromYear(years.year),
