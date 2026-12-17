@@ -219,6 +219,10 @@ export default function ArtefactumGame() {
                   zoomHint={t(locale, "zoomHint")}
                   prevLabel={t(locale, "prevPhoto")}
                   nextLabel={t(locale, "nextPhoto")}
+                  zoomInLabel={t(locale, "zoomIn")}
+                  zoomOutLabel={t(locale, "zoomOut")}
+                  largerViewLabel={t(locale, "largerView")}
+                  closeLabel={t(locale, "closeView")}
                 />
                 <div className="artifact-meta">
                   <h2 className="artifact-title">{artifact.title}</h2>
