@@ -65,7 +65,7 @@ Repo includes `@opennextjs/cloudflare`, `wrangler.jsonc`, and `open-next.config.
 
 **Workers Builds does not read the build command from `wrangler.jsonc`.** Prefer setting the dashboard explicitly. Autofill often picks `npm run build`.
 
-This repo makes that safe: `npm run build` detects `WORKERS_CI=1` and runs OpenNext (`cf:build`). Locally / on Cursor Apps it still runs `next build` + migrate. `open-next.config.ts` sets `buildCommand: "npx next build"` so OpenNext does not recurse.
+This repo makes that safe: `npm run build` (`scripts/build.mjs`) prefers OpenNext on Cloudflare/CI (not only `WORKERS_CI`), and stays `next build` + migrate for Cursor Apps (`CURSOR_APP_ID`) and local TTY. OpenNext re-entry uses `OPEN_NEXT_BUILD=1` so there is no recursion.
 
 #### Exact Cloudflare dashboard fields
 
