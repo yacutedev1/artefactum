@@ -1,14 +1,18 @@
 {
   // Cloudflare Workers + OpenNext for Artefactum.
-  // Workers Builds CI does NOT read build/deploy commands from this file —
-  // set them in the dashboard: Build = `npm run cf:build`, Deploy = `npx wrangler deploy`.
-  // Do NOT use plain `npm run build` on Cloudflare (that skips OpenNext).
+  // Workers Builds CI build/deploy commands are dashboard-only.
+  // Prefer Build = `npm run cf:build`, Deploy = `npx wrangler deploy`.
+  // `scripts/build.mjs` also maps plain `npm run build` → OpenNext on CF/CI.
+  // wrangler `build.command` helps when deploy runs without a prior CI build step.
   "$schema": "node_modules/wrangler/config-schema.json",
   // Public URL: https://artefactum.yyygggaaarrr.workers.dev (no trailing s)
   "name": "artefactum",
   "main": ".open-next/worker.js",
   "compatibility_date": "2026-12-17",
   "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
+  "build": {
+    "command": "npm run cf:build"
+  },
   "assets": {
     "directory": ".open-next/assets",
     "binding": "ASSETS"

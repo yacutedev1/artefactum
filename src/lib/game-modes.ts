@@ -43,6 +43,8 @@ export type GameMode = {
   era: EraFilter;
   objectType: ObjectTypeFilter;
   rounds: RoundsFilter;
+  /** Hide title/medium until reveal (GeoGuessr-style photo play). */
+  photoOnly: boolean;
 };
 
 export const CLASSIC_MODE: GameMode = {
@@ -53,6 +55,7 @@ export const CLASSIC_MODE: GameMode = {
   era: "any",
   objectType: "any",
   rounds: DEFAULT_ROUNDS,
+  photoOnly: false,
 };
 
 const REGION_PLACE_REGIONS: Record<Exclude<RegionFilter, "any">, string[]> = {
@@ -214,6 +217,7 @@ export function normalizeMode(input: unknown): GameMode {
       "any",
     ),
     rounds: raw.rounds === EXPRESS_ROUNDS ? EXPRESS_ROUNDS : DEFAULT_ROUNDS,
+    photoOnly: raw.photoOnly === true,
   };
 }
 
@@ -246,6 +250,7 @@ export function modeKey(mode: GameMode): string {
     `er:${m.era}`,
     `ot:${m.objectType}`,
     `rd:${m.rounds}`,
+    `po:${m.photoOnly ? 1 : 0}`,
   ].join("|");
 }
 

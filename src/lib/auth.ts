@@ -7,6 +7,9 @@ export type AuthUser = {
   id: string;
   email: string;
   displayName: string | null;
+  streakCurrent?: number;
+  streakBest?: number;
+  seasonScore?: number;
 };
 
 type SessionRow = {
@@ -14,6 +17,9 @@ type SessionRow = {
   email: string;
   display_name: string | null;
   expires_at: string | Date;
+  streak_current?: number | string | null;
+  streak_best?: number | string | null;
+  season_score?: number | string | null;
 };
 
 function hashToken(token: string): string {
@@ -97,15 +103,31 @@ export async function getSessionToken(): Promise<string | undefined> {
 export async function getCurrentUser(): Promise<AuthUser | null> {
   const token = await getSessionToken();
   if (!token) return null;
-  const rows = await sql<SessionRow>(
-    `select s.user_id, s.expires_at, u.email, u.display_name
-     from sessions s
-     join users u on u.id = s.user_id
-     where s.token_hash = $1
-     limit 1`,
-    [hashToken(token)],
-  );
-  const row = rows[0];
+
+  let row: SessionRow | undefined;
+  try {
+    const rows = await sql<SessionRow>(
+      `select s.user_id, s.expires_at, u.email, u.display_name,
+              u.streak_current, u.streak_best, u.season_score
+       from sessions s
+       join users u on u.id = s.user_id
+       where s.token_hash = $1
+       limit 1`,
+      [hashToken(token)],
+    );
+    row = rows[0];
+  } catch {
+    // Pre-migration DBs lack streak columns — fall back.
+    const rows = await sql<SessionRow>(
+      `select s.user_id, s.expires_at, u.email, u.display_name
+       from sessions s
+       join users u on u.id = s.user_id
+       where s.token_hash = $1
+       limit 1`,
+      [hashToken(token)],
+    );
+    row = rows[0];
+  }
   if (!row) return null;
   const expires =
     row.expires_at instanceof Date
@@ -115,10 +137,21 @@ export async function getCurrentUser(): Promise<AuthUser | null> {
     await destroySessionByToken(token);
     return null;
   }
+  const n = (v: unknown) => {
+    if (typeof v === "number" && Number.isFinite(v)) return v;
+    if (typeof v === "string" && v.trim() !== "") {
+      const x = Number(v);
+      if (Number.isFinite(x)) return x;
+    }
+    return 0;
+  };
   return {
     id: row.user_id,
     email: row.email,
     displayName: row.display_name,
+    streakCurrent: n(row.streak_current),
+    streakBest: n(row.streak_best),
+    seasonScore: n(row.season_score),
   };
 }
 

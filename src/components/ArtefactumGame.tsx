@@ -5,9 +5,10 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import AccountView from "./AccountView";
 import ArtifactGallery from "./ArtifactGallery";
 import AuthPanel from "./AuthPanel";
+import DuelPanel from "./DuelPanel";
 import GameResults from "./GameResults";
 import LanguageToggle from "./LanguageToggle";
-import Leaderboard from "./Leaderboard";
+import Leaderboard, { type LeaderboardScope } from "./Leaderboard";
 import ModePicker from "./ModePicker";
 import YearTimeline from "./YearTimeline";
 import {
@@ -29,6 +30,8 @@ import type {
   ArtifactRound,
   AuthUser,
   CatalogStats,
+  DailyLeaderboardEntry,
+  DuelStatus,
   HintId,
   LeaderboardEntry,
   PublicGameStat,
@@ -48,7 +51,10 @@ type Phase =
   | "playing"
   | "revealed"
   | "results"
-  | "review";
+  | "review"
+  | "daily";
+
+const GUEST_DAILY_KEY = "artefactum-daily-guest";
 
 function formatYear(y: number, locale: Locale): string {
   if (y < 0) {
@@ -59,6 +65,19 @@ function formatYear(y: number, locale: Locale): string {
 
 function museumLabel(source: ArtifactRound["source"], locale: Locale): string {
   return source === "met" ? t(locale, "fromMet") : t(locale, "fromCleveland");
+}
+
+function guestDailyKey(): string {
+  try {
+    let k = localStorage.getItem(GUEST_DAILY_KEY);
+    if (!k) {
+      k = `g_${Math.random().toString(36).slice(2)}${Date.now().toString(36)}`;
+      localStorage.setItem(GUEST_DAILY_KEY, k);
+    }
+    return k;
+  } catch {
+    return `g_${Date.now()}`;
+  }
 }
 
 export default function ArtefactumGame() {
@@ -81,11 +100,18 @@ export default function ArtefactumGame() {
   const [gameFinished, setGameFinished] = useState(false);
   const [leaderboard, setLeaderboard] = useState<LeaderboardEntry[]>([]);
   const [leaderboardLoading, setLeaderboardLoading] = useState(true);
-  const [leaderboardScope, setLeaderboardScope] = useState<"all" | "mode">(
-    "all",
-  );
+  const [leaderboardScope, setLeaderboardScope] =
+    useState<LeaderboardScope>("all");
+  const [seasonLabel, setSeasonLabel] = useState<string | null>(null);
   const [loadingGameId, setLoadingGameId] = useState<string | null>(null);
   const [mode, setMode] = useState<GameMode>(CLASSIC_MODE);
+  const [duelStatus, setDuelStatus] = useState<DuelStatus | null>(null);
+  const [duelShareUrl, setDuelShareUrl] = useState<string | null>(null);
+  const [duelCopied, setDuelCopied] = useState(false);
+  const [dailyBoard, setDailyBoard] = useState<DailyLeaderboardEntry[]>([]);
+  const [dailyDayKey, setDailyDayKey] = useState<string | null>(null);
+  const [dailyAlready, setDailyAlready] = useState(false);
+  const [isDailyPlay, setIsDailyPlay] = useState(false);
 
   useEffect(() => {
     try {
@@ -146,10 +172,12 @@ export default function ArtefactumGame() {
   const loadLeaderboard = useCallback(async () => {
     setLeaderboardLoading(true);
     try {
-      const qs =
-        leaderboardScope === "mode"
-          ? `?scope=mode&modeKey=${encodeURIComponent(modeKey(mode))}`
-          : "";
+      let qs = "";
+      if (leaderboardScope === "mode") {
+        qs = `?scope=mode&modeKey=${encodeURIComponent(modeKey(mode))}`;
+      } else if (leaderboardScope === "season" || leaderboardScope === "month") {
+        qs = `?scope=${leaderboardScope}`;
+      }
       const res = await fetch(`/api/leaderboard${qs}`, { cache: "no-store" });
       if (!res.ok) {
         setLeaderboard([]);
@@ -157,6 +185,9 @@ export default function ArtefactumGame() {
       }
       const data = await res.json();
       setLeaderboard((data.entries as LeaderboardEntry[]) ?? []);
+      setSeasonLabel(
+        typeof data.label === "string" ? `${data.label} · UTC` : null,
+      );
     } catch {
       setLeaderboard([]);
     } finally {
@@ -226,11 +257,31 @@ export default function ArtefactumGame() {
     [user],
   );
 
+  const refreshDuelStatus = useCallback(
+    async (code: string, gameId: string) => {
+      try {
+        const res = await fetch(
+          `/api/duels/status?code=${encodeURIComponent(code)}&gameId=${encodeURIComponent(gameId)}`,
+          { cache: "no-store" },
+        );
+        if (!res.ok) return;
+        const data = (await res.json()) as DuelStatus;
+        setDuelStatus(data);
+      } catch {
+        /* ignore */
+      }
+    },
+    [],
+  );
+
   const startNewGame = useCallback(async () => {
     setLoading(true);
     setError(null);
     setGameFinished(false);
     setRoundScores([]);
+    setIsDailyPlay(false);
+    setDuelStatus(null);
+    setDuelShareUrl(null);
     resetRoundState();
     try {
       const startRes = await fetch("/api/games/start", {
@@ -260,6 +311,128 @@ export default function ArtefactumGame() {
     }
   }, [locale, persistGuestSnapshot, mode]);
 
+  const startDuel = useCallback(async () => {
+    setLoading(true);
+    setError(null);
+    setGameFinished(false);
+    setRoundScores([]);
+    setIsDailyPlay(false);
+    resetRoundState();
+    try {
+      const res = await fetch("/api/duels", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ mode }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "duel failed");
+      const nextGame = data.game as PublicGameStat;
+      setGame(nextGame);
+      setArtifact(data.artifact as ArtifactRound);
+      const share =
+        typeof window !== "undefined"
+          ? `${window.location.origin}${data.sharePath}`
+          : String(data.sharePath);
+      setDuelShareUrl(share);
+      setPhase("playing");
+      persistGuestSnapshot(nextGame, []);
+      if (data.code) {
+        void refreshDuelStatus(data.code, nextGame.id);
+        try {
+          window.history.replaceState({}, "", `/?duel=${data.code}`);
+        } catch {
+          /* ignore */
+        }
+      }
+    } catch {
+      setError(t(locale, "error"));
+      setPhase("landing");
+    } finally {
+      setLoading(false);
+    }
+  }, [locale, mode, persistGuestSnapshot, refreshDuelStatus]);
+
+  const joinDuel = useCallback(
+    async (code: string) => {
+      setLoading(true);
+      setError(null);
+      setGameFinished(false);
+      setRoundScores([]);
+      setIsDailyPlay(false);
+      resetRoundState();
+      try {
+        const res = await fetch("/api/duels/join", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ code }),
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || "join failed");
+        const nextGame = data.game as PublicGameStat;
+        setGame(nextGame);
+        setArtifact(data.artifact as ArtifactRound);
+        setDuelStatus((data.status as DuelStatus) ?? null);
+        setDuelShareUrl(
+          typeof window !== "undefined"
+            ? `${window.location.origin}/?duel=${data.code}`
+            : `/?duel=${data.code}`,
+        );
+        setPhase("playing");
+        persistGuestSnapshot(nextGame, []);
+      } catch {
+        setError(t(locale, "error"));
+        setPhase("landing");
+      } finally {
+        setLoading(false);
+      }
+    },
+    [locale, persistGuestSnapshot],
+  );
+
+  useEffect(() => {
+    if (!authReady) return;
+    try {
+      const params = new URLSearchParams(window.location.search);
+      const code = params.get("duel");
+      if (code) void joinDuel(code);
+    } catch {
+      /* ignore */
+    }
+    // Only on boot
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [authReady]);
+
+  const startDaily = useCallback(async () => {
+    setLoading(true);
+    setError(null);
+    setIsDailyPlay(true);
+    setDuelStatus(null);
+    setDuelShareUrl(null);
+    setGame(null);
+    setRoundScores([]);
+    setGameFinished(false);
+    resetRoundState();
+    try {
+      const res = await fetch("/api/daily", { cache: "no-store" });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "daily failed");
+      setDailyDayKey(data.dayKey as string);
+      setDailyBoard((data.leaderboard as DailyLeaderboardEntry[]) ?? []);
+      setDailyAlready(Boolean(data.alreadyPlayed));
+      setArtifact(data.artifact as ArtifactRound);
+      setPhase("daily");
+      if (data.alreadyPlayed) {
+        setPhase("landing");
+      }
+    } catch {
+      setError(t(locale, "error"));
+      setPhase("landing");
+      setIsDailyPlay(false);
+    } finally {
+      setLoading(false);
+    }
+  }, [locale]);
+
   const loadNextArtifact = useCallback(async () => {
     if (!game || gameFinished) return;
     setLoading(true);
@@ -274,17 +447,21 @@ export default function ArtefactumGame() {
       if (!res.ok) throw new Error(data.error || "load failed");
       setArtifact(data as ArtifactRound);
       setPhase("playing");
+      if (game.duelId && duelStatus?.code) {
+        void refreshDuelStatus(duelStatus.code, game.id);
+      }
     } catch {
       setError(t(locale, "error"));
       setPhase("playing");
     } finally {
       setLoading(false);
     }
-  }, [game, gameFinished, locale]);
+  }, [game, gameFinished, locale, duelStatus, refreshDuelStatus]);
 
   const revealHint = useCallback(
     (id: HintId) => {
-      if (!artifact || hintsUsed.includes(id) || phase !== "playing") return;
+      if (!artifact || hintsUsed.includes(id) || (phase !== "playing" && phase !== "daily"))
+        return;
       setHintsUsed((prev) => [...prev, id]);
     },
     [artifact, hintsUsed, phase],
@@ -316,14 +493,59 @@ export default function ArtefactumGame() {
     [locale],
   );
 
-  const activeScoring =
-    game?.mode?.scoring ?? mode.scoring;
-  const needPlace = activeScoring !== "time";
-  const needTime = activeScoring !== "place";
+  const activeScoring = game?.mode?.scoring ?? mode.scoring;
+  const needPlace = isDailyPlay ? true : activeScoring !== "time";
+  const needTime = isDailyPlay ? true : activeScoring !== "place";
+  const photoOnly = isDailyPlay
+    ? true
+    : Boolean(game?.mode?.photoOnly ?? mode.photoOnly);
 
   const submitGuess = useCallback(async () => {
-    if (!artifact || !game || submitting) return;
+    if (!artifact || submitting) return;
     if (needPlace && !guess) return;
+
+    if (isDailyPlay) {
+      setSubmitting(true);
+      try {
+        const res = await fetch("/api/daily/guess", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            token: artifact.token,
+            lat: guess!.lat,
+            lng: guess!.lng,
+            year,
+            hintsUsed,
+            guestKey: user ? undefined : guestDailyKey(),
+            displayName: user?.displayName || user?.email?.split("@")[0],
+          }),
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          setError(t(locale, "roundError"));
+          return;
+        }
+        setResult(data as ScoreResult);
+        setDailyBoard((data.leaderboard as DailyLeaderboardEntry[]) ?? []);
+        setDailyAlready(true);
+        setPhase("revealed");
+        setGameFinished(true);
+        if (data.streak && user) {
+          setUser({
+            ...user,
+            streakCurrent: data.streak.current,
+            streakBest: data.streak.best,
+          });
+        }
+      } catch {
+        setError(t(locale, "roundError"));
+      } finally {
+        setSubmitting(false);
+      }
+      return;
+    }
+
+    if (!game) return;
     setSubmitting(true);
     try {
       const payload: Record<string, unknown> = {
@@ -364,9 +586,22 @@ export default function ArtefactumGame() {
       setGameFinished(Boolean(scored.finished));
       setPhase("revealed");
       persistGuestSnapshot(scored.game, nextRounds);
+      if (scored.game.duelId && duelStatus?.code) {
+        void refreshDuelStatus(duelStatus.code, scored.game.id);
+      } else if (scored.game.duelId && duelShareUrl) {
+        const code = new URL(duelShareUrl, "https://x").searchParams.get("duel");
+        if (code) void refreshDuelStatus(code, scored.game.id);
+      }
       if (scored.finished) {
         void loadLeaderboard();
         if (user) void loadHistory();
+        if (scored.streak && user) {
+          setUser({
+            ...user,
+            streakCurrent: scored.streak.current,
+            streakBest: scored.streak.best,
+          });
+        }
       }
     } catch {
       setError(t(locale, "roundError"));
@@ -389,6 +624,10 @@ export default function ArtefactumGame() {
     mapRoundError,
     needPlace,
     needTime,
+    isDailyPlay,
+    duelStatus,
+    duelShareUrl,
+    refreshDuelStatus,
   ]);
 
   useEffect(() => {
@@ -403,19 +642,23 @@ export default function ArtefactumGame() {
 
   const roundsPerGame = game?.roundsPerGame ?? mode.rounds;
   const canGuess =
-    phase === "playing" && !loading && (!needPlace || Boolean(guess));
+    (phase === "playing" || phase === "daily") &&
+    !loading &&
+    (!needPlace || Boolean(guess));
 
   const scoreTone = useMemo(() => {
     if (!result) return "";
-    const maxLike = activeScoring === "both" ? 8500 : 4000;
-    const closeLike = activeScoring === "both" ? 5000 : 2500;
+    const maxLike = activeScoring === "both" || isDailyPlay ? 8500 : 4000;
+    const closeLike = activeScoring === "both" || isDailyPlay ? 5000 : 2500;
     if (result.total >= maxLike) return "perfect";
     if (result.total >= closeLike) return "close";
     return "far";
-  }, [result, activeScoring]);
+  }, [result, activeScoring, isDailyPlay]);
 
   const showStickyAction =
-    phase === "playing" || (phase === "revealed" && Boolean(result));
+    phase === "playing" ||
+    phase === "daily" ||
+    (phase === "revealed" && Boolean(result));
 
   const currentRoundNumber =
     (game?.roundCount ?? 0) + (phase === "revealed" ? 0 : 1);
@@ -429,8 +672,14 @@ export default function ArtefactumGame() {
     setGame(null);
     setRoundScores([]);
     setGameFinished(false);
+    setIsDailyPlay(false);
     resetRoundState();
     void loadLeaderboard();
+    try {
+      window.history.replaceState({}, "", "/");
+    } catch {
+      /* ignore */
+    }
   };
 
   const openResults = () => {
@@ -465,6 +714,20 @@ export default function ArtefactumGame() {
     [locale],
   );
 
+  const copyDuel = async () => {
+    if (!duelShareUrl) return;
+    try {
+      await navigator.clipboard.writeText(duelShareUrl);
+      setDuelCopied(true);
+      window.setTimeout(() => setDuelCopied(false), 2000);
+    } catch {
+      /* ignore */
+    }
+  };
+
+  const hideMeta = photoOnly && (phase === "playing" || phase === "daily");
+  const playPhase = phase === "playing" || phase === "daily" || phase === "revealed";
+
   return (
     <div className={`app-shell phase-${phase}`}>
       <div className="atmosphere" aria-hidden />
@@ -477,11 +740,7 @@ export default function ArtefactumGame() {
           >
             {t(locale, "brand")}
           </button>
-          {phase !== "landing" &&
-            phase !== "results" &&
-            phase !== "account" &&
-            phase !== "review" &&
-            game && (
+          {playPhase && game && (
               <p className="session-meta">
                 {t(locale, "session")}:{" "}
                 {game.totalScore.toLocaleString(
@@ -494,6 +753,11 @@ export default function ArtefactumGame() {
                 })}
               </p>
             )}
+          {isDailyPlay && dailyDayKey && (
+            <p className="session-meta">
+              {t(locale, "dailyTitle")} · {dailyDayKey} UTC
+            </p>
+          )}
         </div>
         <div className="topbar__right">
           {authReady && user && phase !== "landing" && phase !== "account" && (
@@ -534,11 +798,32 @@ export default function ArtefactumGame() {
               {t(locale, "signedInAs", {
                 email: user.displayName || user.email,
               })}
+              {typeof user.streakCurrent === "number" &&
+                user.streakCurrent > 0 && (
+                  <>
+                    {" · "}
+                    {t(locale, "streakLine", {
+                      n: user.streakCurrent,
+                      best: user.streakBest ?? user.streakCurrent,
+                    })}
+                  </>
+                )}
             </p>
           ) : (
             <p className="guest-note">{t(locale, "guestNote")}</p>
           )}
-          <ModePicker locale={locale} mode={mode} onChange={changeMode} />
+          {dailyAlready && (
+            <p className="guest-note">{t(locale, "dailyPlayed")}</p>
+          )}
+          {error && <p className="status-line">{error}</p>}
+          <ModePicker
+            locale={locale}
+            mode={mode}
+            onChange={changeMode}
+            onDaily={startDaily}
+            onDuel={startDuel}
+            busy={loading}
+          />
           <div className="landing-cta">
             <button
               type="button"
@@ -563,6 +848,18 @@ export default function ArtefactumGame() {
               <AuthPanel locale={locale} user={user} onAuth={setUser} />
             </div>
           )}
+          {dailyBoard.length > 0 && (
+            <section className="daily-board">
+              <h2>{t(locale, "dailyBoard")}</h2>
+              <ol>
+                {dailyBoard.slice(0, 8).map((e) => (
+                  <li key={`${e.rank}-${e.displayName}`}>
+                    #{e.rank} {e.displayName} — {formatCount(e.totalScore, locale)}
+                  </li>
+                ))}
+              </ol>
+            </section>
+          )}
           <Leaderboard
             locale={locale}
             entries={leaderboard}
@@ -570,6 +867,7 @@ export default function ArtefactumGame() {
             highlightUserId={user?.id}
             scope={leaderboardScope}
             onScopeChange={setLeaderboardScope}
+            seasonLabel={seasonLabel}
           />
         </section>
       )}
@@ -599,10 +897,19 @@ export default function ArtefactumGame() {
         />
       )}
 
-      {(phase === "playing" || phase === "revealed") && (
+      {playPhase && (
         <main
           className={`play-surface ${showStickyAction ? "play-surface--sticky" : ""}`}
         >
+          {(duelShareUrl || duelStatus) && (
+            <DuelPanel
+              locale={locale}
+              status={duelStatus}
+              shareUrl={duelShareUrl}
+              onCopy={copyDuel}
+              copied={duelCopied}
+            />
+          )}
           <section className="artifact-pane">
             {loading && <p className="status-line">{t(locale, "loading")}</p>}
             {error && !loading && (
@@ -611,7 +918,13 @@ export default function ArtefactumGame() {
                 <button
                   type="button"
                   className="btn btn-ghost"
-                  onClick={gameFinished ? openResults : loadNextArtifact}
+                  onClick={
+                    isDailyPlay
+                      ? goHome
+                      : gameFinished
+                        ? openResults
+                        : loadNextArtifact
+                  }
                 >
                   {t(locale, "retry")}
                 </button>
@@ -621,7 +934,7 @@ export default function ArtefactumGame() {
               <>
                 <ArtifactGallery
                   images={artifact.imageUrls?.length ? artifact.imageUrls : []}
-                  alt={artifact.title}
+                  alt={hideMeta ? t(locale, "photoHidden") : artifact.title}
                   photoOf={t(locale, "photoOf")}
                   zoomHint={t(locale, "zoomHint")}
                   prevLabel={t(locale, "prevPhoto")}
@@ -632,15 +945,23 @@ export default function ArtefactumGame() {
                   closeLabel={t(locale, "closeView")}
                 />
                 <div className="artifact-meta">
-                  <h2 className="artifact-title">{artifact.title}</h2>
-                  {artifact.medium && (
-                    <p className="artifact-medium">
-                      {t(locale, "medium")}: {artifact.medium}
+                  {hideMeta ? (
+                    <p className="artifact-medium photo-hidden-note">
+                      {t(locale, "photoHidden")}
                     </p>
+                  ) : (
+                    <>
+                      <h2 className="artifact-title">{artifact.title}</h2>
+                      {artifact.medium && (
+                        <p className="artifact-medium">
+                          {t(locale, "medium")}: {artifact.medium}
+                        </p>
+                      )}
+                      <p className="artifact-source">
+                        {museumLabel(artifact.source, locale)}
+                      </p>
+                    </>
                   )}
-                  <p className="artifact-source">
-                    {museumLabel(artifact.source, locale)}
-                  </p>
                 </div>
               </>
             )}
@@ -657,16 +978,17 @@ export default function ArtefactumGame() {
                       : null
                   }
                   onPick={(lat, lng) => {
-                    if (phase === "playing") setGuess({ lat, lng });
+                    if (phase === "playing" || phase === "daily")
+                      setGuess({ lat, lng });
                   }}
-                  interactive={phase === "playing"}
+                  interactive={phase === "playing" || phase === "daily"}
                 />
-                {phase === "playing" && !guess && (
+                {(phase === "playing" || phase === "daily") && !guess && (
                   <p className="map-hint">{t(locale, "dropPin")}</p>
                 )}
               </div>
             ) : (
-              phase === "playing" && (
+              (phase === "playing" || phase === "daily") && (
                 <p className="mode-scoring-hint">{t(locale, "timeOnlyHint")}</p>
               )
             )}
@@ -675,12 +997,12 @@ export default function ArtefactumGame() {
               <YearTimeline
                 value={year}
                 onChange={setYear}
-                disabled={phase !== "playing"}
+                disabled={phase !== "playing" && phase !== "daily"}
                 label={t(locale, "pickYear")}
                 formatYear={(y) => formatYear(y, locale)}
               />
             ) : (
-              phase === "playing" && (
+              (phase === "playing" || phase === "daily") && (
                 <p className="mode-scoring-hint">{t(locale, "placeOnlyHint")}</p>
               )
             )}
@@ -696,43 +1018,66 @@ export default function ArtefactumGame() {
               </div>
             )}
 
-            {phase === "playing" && artifact && (
+            {(phase === "playing" || phase === "daily") && artifact && (
               <div className="hints-row">
                 <button
                   type="button"
                   className="btn btn-hint"
-                  disabled={hintsUsed.includes("region")}
-                  onClick={() => revealHint("region")}
+                  disabled={hintsUsed.includes("continent")}
+                  onClick={() => revealHint("continent")}
                 >
-                  {t(locale, "hintRegion")}{" "}
-                  <span>{t(locale, "hintCost", { n: HINT_COST.region })}</span>
+                  {t(locale, "hintContinent")}{" "}
+                  <span>
+                    {t(locale, "hintCost", { n: HINT_COST.continent })}
+                  </span>
                 </button>
                 <button
                   type="button"
                   className="btn btn-hint"
-                  disabled={hintsUsed.includes("era")}
-                  onClick={() => revealHint("era")}
+                  disabled={hintsUsed.includes("century")}
+                  onClick={() => revealHint("century")}
                 >
-                  {t(locale, "hintEra")}{" "}
-                  <span>{t(locale, "hintCost", { n: HINT_COST.era })}</span>
+                  {t(locale, "hintCentury")}{" "}
+                  <span>{t(locale, "hintCost", { n: HINT_COST.century })}</span>
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-hint"
+                  disabled={hintsUsed.includes("material")}
+                  onClick={() => revealHint("material")}
+                >
+                  {t(locale, "hintMaterial")}{" "}
+                  <span>
+                    {t(locale, "hintCost", { n: HINT_COST.material })}
+                  </span>
                 </button>
               </div>
             )}
 
-            {phase === "playing" && artifact && hintsUsed.length > 0 && (
-              <div className="hint-reveal">
-                {hintsUsed.includes("region") && (
-                  <p>
-                    <strong>{t(locale, "region")}:</strong> {artifact.regionHint}
-                  </p>
-                )}
-                {hintsUsed.includes("era") && (
-                  <p>
-                    <strong>{t(locale, "era")}:</strong> {artifact.eraHint}
-                  </p>
-                )}
-              </div>
-            )}
+            {(phase === "playing" || phase === "daily") &&
+              artifact &&
+              hintsUsed.length > 0 && (
+                <div className="hint-reveal">
+                  {hintsUsed.includes("continent") && (
+                    <p>
+                      <strong>{t(locale, "continent")}:</strong>{" "}
+                      {artifact.continentHint || artifact.regionHint}
+                    </p>
+                  )}
+                  {hintsUsed.includes("century") && (
+                    <p>
+                      <strong>{t(locale, "century")}:</strong>{" "}
+                      {artifact.centuryHint || artifact.eraHint}
+                    </p>
+                  )}
+                  {hintsUsed.includes("material") && (
+                    <p>
+                      <strong>{t(locale, "material")}:</strong>{" "}
+                      {artifact.materialHint || artifact.medium || "—"}
+                    </p>
+                  )}
+                </div>
+              )}
 
             {phase === "revealed" && result && (
               <div className={`reveal reveal--${scoreTone}`}>
@@ -767,6 +1112,9 @@ export default function ArtefactumGame() {
                   <p>
                     {t(locale, "around")} {result.answer.yearLabel}
                   </p>
+                  {artifact && (
+                    <p className="reveal__title-back">{artifact.title}</p>
+                  )}
                   {result.answer.description && (
                     <p className="reveal__desc">{result.answer.description}</p>
                   )}
@@ -779,11 +1127,24 @@ export default function ArtefactumGame() {
                     {t(locale, "museumLink")}
                   </a>
                 </div>
+                {isDailyPlay && dailyBoard.length > 0 && (
+                  <div className="daily-board daily-board--inline">
+                    <h3>{t(locale, "dailyBoard")}</h3>
+                    <ol>
+                      {dailyBoard.slice(0, 10).map((e) => (
+                        <li key={`${e.rank}-${e.displayName}`}>
+                          #{e.rank} {e.displayName} —{" "}
+                          {formatCount(e.totalScore, locale)}
+                        </li>
+                      ))}
+                    </ol>
+                  </div>
+                )}
               </div>
             )}
 
             <div className="actions-inline">
-              {phase === "playing" && (
+              {(phase === "playing" || phase === "daily") && (
                 <button
                   type="button"
                   className="btn btn-primary btn-block btn-cta"
@@ -797,9 +1158,19 @@ export default function ArtefactumGame() {
                 <button
                   type="button"
                   className="btn btn-primary btn-block btn-cta"
-                  onClick={gameFinished ? openResults : loadNextArtifact}
+                  onClick={
+                    isDailyPlay
+                      ? goHome
+                      : gameFinished
+                        ? openResults
+                        : loadNextArtifact
+                  }
                 >
-                  {gameFinished ? t(locale, "seeResults") : t(locale, "next")}
+                  {isDailyPlay
+                    ? t(locale, "backHome")
+                    : gameFinished
+                      ? t(locale, "seeResults")
+                      : t(locale, "next")}
                 </button>
               )}
             </div>
@@ -809,7 +1180,7 @@ export default function ArtefactumGame() {
 
       {showStickyAction && (
         <div className="sticky-actions" role="region" aria-label="Actions">
-          {phase === "playing" && (
+          {(phase === "playing" || phase === "daily") && (
             <button
               type="button"
               className="btn btn-primary btn-block btn-cta"
@@ -823,9 +1194,19 @@ export default function ArtefactumGame() {
             <button
               type="button"
               className="btn btn-primary btn-block btn-cta"
-              onClick={gameFinished ? openResults : loadNextArtifact}
+              onClick={
+                isDailyPlay
+                  ? goHome
+                  : gameFinished
+                    ? openResults
+                    : loadNextArtifact
+              }
             >
-              {gameFinished ? t(locale, "seeResults") : t(locale, "next")}
+              {isDailyPlay
+                ? t(locale, "backHome")
+                : gameFinished
+                  ? t(locale, "seeResults")
+                  : t(locale, "next")}
             </button>
           )}
         </div>

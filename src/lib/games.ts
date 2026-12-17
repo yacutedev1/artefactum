@@ -23,6 +23,9 @@ export type GameRow = {
   finished_at: string | Date | null;
   mode_json?: string | null;
   mode_key?: string | null;
+  duel_id?: string | null;
+  duel_player?: number | null;
+  is_daily?: number | boolean | null;
 };
 
 export type RoundInput = {
@@ -58,6 +61,9 @@ export type PublicGame = {
   finishedAt: string | null;
   mode: GameMode;
   modeKey: string;
+  duelId: string | null;
+  duelPlayer: number | null;
+  isDaily: boolean;
 };
 
 export type PublicRound = {
@@ -212,6 +218,9 @@ export function toPublicGame(row: GameRow): PublicGame {
     finishedAt: iso(g.finished_at),
     mode,
     modeKey: g.mode_key || modeKey(mode),
+    duelId: g.duel_id ?? null,
+    duelPlayer: g.duel_player == null ? null : num(g.duel_player),
+    isDaily: Boolean(g.is_daily),
   };
 }
 
@@ -487,4 +496,100 @@ export async function listLeaderboard(
     totalScore: num(r.total_score),
     avgScore: Math.round(num(r.avg_score)),
   }));
+}
+
+/** Monthly or season window leaderboard (accounts only). */
+export async function listSeasonLeaderboard(input: {
+  startIso: string;
+  endIso: string;
+}): Promise<LeaderboardEntry[]> {
+  const rows = await sql<{
+    user_id: string;
+    display_name: string | null;
+    email: string;
+    games: number | string;
+    total_score: number | string;
+    avg_score: number | string;
+  }>(
+    `select
+       u.id as user_id,
+       u.display_name,
+       u.email,
+       count(*) as games,
+       cast(coalesce(sum(g.total_score), 0) as integer) as total_score,
+       avg(g.total_score) as avg_score
+     from games g
+     inner join users u on u.id = g.user_id
+     where g.status = 'finished'
+       and g.user_id is not null
+       and g.finished_at >= $1
+       and g.finished_at < $2
+       and g.duel_id is null
+     group by u.id, u.display_name, u.email
+     order by total_score desc, avg_score desc
+     limit $3`,
+    [input.startIso, input.endIso, LEADERBOARD_LIMIT],
+  );
+
+  return rows.map((r, i) => ({
+    rank: i + 1,
+    userId: r.user_id,
+    displayName: publicLabel(r.display_name, r.email),
+    games: num(r.games),
+    totalScore: num(r.total_score),
+    avgScore: Math.round(num(r.avg_score)),
+  }));
+}
+
+export async function countFinishedGames(userId: string): Promise<number> {
+  const rows = await sql<{ n: number | string }>(
+    `select count(*) as n from games where user_id = $1 and status = 'finished'`,
+    [userId],
+  );
+  return num(rows[0]?.n);
+}
+
+export async function touchStreak(
+  userId: string,
+  dayKey: string,
+): Promise<{ current: number; best: number }> {
+  const rows = await sql<{
+    streak_current: number | string;
+    streak_best: number | string;
+    streak_last_day: string | null;
+  }>(
+    `select streak_current, streak_best, streak_last_day from users where id = $1`,
+    [userId],
+  );
+  const u = rows[0];
+  if (!u) return { current: 0, best: 0 };
+
+  let current = num(u.streak_current);
+  let best = num(u.streak_best);
+  const last = u.streak_last_day;
+
+  if (last === dayKey) {
+    return { current, best };
+  }
+
+  const { prevUtcDayKey } = await import("./utc-day");
+  if (last && last === prevUtcDayKey(dayKey)) {
+    current += 1;
+  } else {
+    current = 1;
+  }
+  best = Math.max(best, current);
+
+  await sql(
+    `update users set streak_current = $1, streak_best = $2, streak_last_day = $3 where id = $4`,
+    [current, best, dayKey, userId],
+  );
+  return { current, best };
+}
+
+export async function addSeasonScore(userId: string, delta: number): Promise<void> {
+  await sql(
+    `update users set season_score = coalesce(season_score, 0) + $1 where id = $2`,
+    [delta, userId],
+  );
 }

@@ -9,8 +9,17 @@ export type ArtifactPublic = {
   imageUrls: string[];
   museumName: string;
   /** Soft hints (shown only after the player spends points). */
+  continentHint: string;
+  centuryHint: string;
+  materialHint: string;
+  /** @deprecated use continentHint */
   regionHint: string;
+  /** @deprecated use centuryHint */
   eraHint: string;
+};
+
+export type ArtifactRound = ArtifactPublic & {
+  token: string;
 };
 
 export type ArtifactAnswer = {
@@ -22,12 +31,11 @@ export type ArtifactAnswer = {
   description: string | null;
   museumUrl: string;
   culture: string | null;
+  continentHint: string;
+  centuryHint: string;
+  materialHint: string;
   regionHint: string;
   eraHint: string;
-};
-
-export type ArtifactRound = ArtifactPublic & {
-  token: string;
 };
 
 export type GuessPayload = {
@@ -38,7 +46,12 @@ export type GuessPayload = {
   hintsUsed: HintId[];
 };
 
-export type HintId = "region" | "era";
+export type HintId =
+  | "continent"
+  | "century"
+  | "material"
+  | "region"
+  | "era";
 
 export type ScoreResult = {
   geoScore: number;
@@ -61,6 +74,9 @@ export type AuthUser = {
   id: string;
   email: string;
   displayName: string | null;
+  streakCurrent?: number;
+  streakBest?: number;
+  seasonScore?: number;
 };
 
 export type PublicRoundStat = {
@@ -124,6 +140,7 @@ export type PublicGameMode = {
     | "textile"
     | "metalwork";
   rounds: 5 | 10;
+  photoOnly: boolean;
 };
 
 export type PublicGameStat = {
@@ -140,6 +157,9 @@ export type PublicGameStat = {
   finishedAt: string | null;
   mode?: PublicGameMode;
   modeKey?: string;
+  duelId?: string | null;
+  duelPlayer?: number | null;
+  isDaily?: boolean;
 };
 
 export type ScoreRoundResponse = ScoreResult & {
@@ -147,4 +167,49 @@ export type ScoreRoundResponse = ScoreResult & {
   finished: boolean;
   round: PublicRoundStat;
   rounds?: PublicRoundStat[];
+  achievementsUnlocked?: AchievementPublic[];
+  streak?: { current: number; best: number };
+};
+
+export type AchievementPublic = {
+  id: string;
+  titleEn: string;
+  titleRu: string;
+  blurbEn: string;
+  blurbRu: string;
+  unlockedAt: string | null;
+  progress?: number;
+  target?: number;
+};
+
+export type DailyLeaderboardEntry = {
+  rank: number;
+  displayName: string;
+  totalScore: number;
+  distanceKm: number;
+  yearDelta: number;
+  userId?: string | null;
+};
+
+export type DuelCompareRound = {
+  roundNumber: number;
+  you: number | null;
+  opponent: number | null;
+  artifactTitle: string | null;
+};
+
+export type DuelStatus = {
+  code: string;
+  rounds: number;
+  mode: PublicGameMode;
+  youPlayer: number | null;
+  players: Array<{
+    player: number;
+    displayName: string;
+    totalScore: number;
+    roundCount: number;
+    finished: boolean;
+    gameId: string;
+  }>;
+  compare: DuelCompareRound[];
 };

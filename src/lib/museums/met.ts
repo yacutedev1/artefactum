@@ -1,8 +1,14 @@
 import {
+  CLASSIC_MODE,
   matchesMode,
   searchQueriesForMode,
   type GameMode,
 } from "../game-modes";
+import {
+  centuryHintFromYear,
+  continentHintFromRegion,
+  materialHintFromMedium,
+} from "../hints";
 import { resolvePlace, eraHintFromYear } from "../places";
 import type { ArtifactAnswer } from "../types";
 
@@ -141,7 +147,7 @@ export async function fetchMetArtifact(
   attempts = 12,
   mode?: GameMode,
 ): Promise<MetPick | null> {
-  const queries = searchQueriesForMode(mode ?? { museum: "both", region: "any", culture: "any", scoring: "both", era: "any", objectType: "any", rounds: 10 });
+  const queries = searchQueriesForMode(mode ?? CLASSIC_MODE);
   const query = queries[Math.floor(Math.random() * queries.length)]!;
 
   const probe = await fetchJson<{ total: number; objectIDs: number[] | null }>(
@@ -217,6 +223,9 @@ export async function fetchMetArtifact(
             obj.objectURL ||
             `https://www.metmuseum.org/art/collection/search/${obj.objectID}`,
           culture: obj.culture || null,
+          continentHint: continentHintFromRegion(place.region),
+          centuryHint: centuryHintFromYear(years.year),
+          materialHint: materialHintFromMedium(obj.medium),
           regionHint: place.region,
           eraHint: eraHintFromYear(years.year),
         },

@@ -1,7 +1,9 @@
 "use client";
 
+import { useEffect, useState } from "react";
+import AchievementVitrine from "./AchievementVitrine";
 import { formatCount, t, type Locale } from "@/lib/i18n";
-import type { AuthUser, PublicGameStat } from "@/lib/types";
+import type { AchievementPublic, AuthUser, PublicGameStat } from "@/lib/types";
 
 type Props = {
   locale: Locale;
@@ -34,6 +36,26 @@ export default function AccountView({
 }: Props) {
   const fmt = (n: number | null | undefined) =>
     formatCount(Math.round(n ?? 0), locale);
+  const [achievements, setAchievements] = useState<AchievementPublic[]>([]);
+
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      try {
+        const res = await fetch("/api/achievements", { cache: "no-store" });
+        if (!res.ok) return;
+        const data = await res.json();
+        if (!cancelled) {
+          setAchievements((data.achievements as AchievementPublic[]) ?? []);
+        }
+      } catch {
+        /* ignore */
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [user.id]);
 
   return (
     <section className="account">
@@ -43,6 +65,13 @@ export default function AccountView({
           email: user.displayName || user.email,
         })}
       </p>
+
+      <AchievementVitrine
+        locale={locale}
+        achievements={achievements}
+        streakCurrent={user.streakCurrent}
+        streakBest={user.streakBest}
+      />
 
       <div className="account__history">
         <h2>{t(locale, "historyTitle")}</h2>

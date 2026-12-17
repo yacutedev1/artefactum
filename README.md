@@ -15,8 +15,9 @@ Server routes proxy fetches and images. Objects are filtered for usable images p
 
 - Geographic score from haversine distance (max 5000, half-life ~1500 km)
 - Temporal score from absolute year delta (max 5000, half-life ~400 years)
-- Optional region / era hints cost 400 points each
-- Session score accumulates locally in the browser
+- Optional hints: **continent** (−350), **century** (−450), **material** (−300)
+- Session score accumulates in the browser (guests) or on the account (signed-in)
+- Extra modes: photo-only, duel (`/?duel=CODE`), daily artifact (UTC day), streaks + season board
 
 ## Stack
 
@@ -62,7 +63,9 @@ That UI only ships static files. Artefactum’s game calls `/api/*` on every rou
 
 Repo includes `@opennextjs/cloudflare`, `wrangler.jsonc`, and `open-next.config.ts`.
 
-**Workers Builds does not read the build command from `wrangler.jsonc`.** Set it in the dashboard (Settings → Builds). Autofill often picks `npm run build` — that is **wrong** for this app.
+**Workers Builds does not read the build command from `wrangler.jsonc`.** Prefer setting the dashboard explicitly. Autofill often picks `npm run build`.
+
+This repo makes that safe: `npm run build` (`scripts/build.mjs`) prefers OpenNext on Cloudflare/CI (not only `WORKERS_CI`), and stays `next build` + migrate for Cursor Apps (`CURSOR_APP_ID`) and local TTY. OpenNext re-entry uses `OPEN_NEXT_BUILD=1` so there is no recursion.
 
 #### Exact Cloudflare dashboard fields
 
@@ -73,7 +76,7 @@ Workers & Pages → your Worker → **Settings** → **Build** (or during Connec
 | Git repository | `yacutedev1/artefactum` (or your mirror) |
 | Production branch | `main` |
 | Root directory | `/` (leave empty / project root) |
-| **Build command** | **`npm run cf:build`** |
+| **Build command** | **`npm run cf:build`** (or `npm run build` — both OpenNext on Workers CI) |
 | **Deploy command** | **`npx wrangler deploy`** |
 | Preview command | `npx wrangler versions upload` (or leave default if CF suggests OpenNext-compatible) |
 | Compatibility flags | `nodejs_compat` (also in `wrangler.jsonc`) |
