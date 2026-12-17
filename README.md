@@ -83,16 +83,13 @@ Auth/register/login need a database. Workers do **not** get Cursor’s `DATABASE
 **One-time (Eva / account owner), from the repo root after `npx wrangler login`:**
 
 ```bash
-# 1) Create the database (copy the database_id from the output)
-npx wrangler d1 create artefactum-db
+# D1 already created: artefactum-db
+# database_id a42bceff-03c3-46b5-bfd5-b5110119ca38 (in wrangler.jsonc, binding DB)
 
-# 2) Put that id into wrangler.jsonc → d1_databases[0].database_id
-#    (replace REPLACE_WITH_D1_DATABASE_ID)
-
-# 3) Apply schema to the remote D1
+# 1) Apply schema to the remote D1 (one-time / after new migrations)
 npx wrangler d1 migrations apply artefactum-db --remote
 
-# 4) Redeploy the Worker
+# 2) Redeploy the Worker so the binding is live
 npm run cf:deploy
 # or: dashboard Retry build (Build = npm run cf:build, Deploy = npx wrangler deploy)
 ```
