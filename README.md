@@ -15,8 +15,9 @@ Server routes proxy fetches and images. Objects are filtered for usable images p
 
 - Geographic score from haversine distance (max 5000, half-life ~1500 km)
 - Temporal score from absolute year delta (max 5000, half-life ~400 years)
-- Optional region / era hints cost 400 points each
-- Session score accumulates locally in the browser
+- Optional hints: **continent** (−350), **century** (−450), **material** (−300)
+- Session score accumulates in the browser (guests) or on the account (signed-in)
+- Extra modes: photo-only, duel (`/?duel=CODE`), daily artifact (UTC day), streaks + season board
 
 ## Stack
 
