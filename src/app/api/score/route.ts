@@ -29,8 +29,11 @@ export async function POST(request: Request) {
     return Response.json({ error: "Invalid guess" }, { status: 400 });
   }
 
+  const { normalizeHintId } = await import("@/lib/hints");
   const hints = Array.isArray(body.hintsUsed)
-    ? (body.hintsUsed.filter((h) => h === "region" || h === "era") as HintId[])
+    ? (body.hintsUsed
+        .map((h) => normalizeHintId(String(h)))
+        .filter(Boolean) as HintId[])
     : [];
 
   const scored = scoreGuess({

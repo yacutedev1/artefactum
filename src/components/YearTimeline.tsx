@@ -32,27 +32,31 @@ export default function YearTimeline({
     <div className={`timeline ${disabled ? "timeline--locked" : ""}`}>
       <div className="timeline__head">
         <span className="timeline__label">{label}</span>
-        <span className="timeline__value">{formatYear(value)}</span>
+        <span className="timeline__value" aria-live="polite">
+          {formatYear(value)}
+        </span>
       </div>
-      <div className="timeline__controls">
-        <button
-          type="button"
-          className="timeline__nudge"
-          disabled={disabled || value <= min}
-          onClick={() => nudge(-100)}
-          aria-label="-100"
-        >
-          −100
-        </button>
-        <button
-          type="button"
-          className="timeline__nudge"
-          disabled={disabled || value <= min}
-          onClick={() => nudge(-10)}
-          aria-label="-10"
-        >
-          −10
-        </button>
+      <div className="timeline__rail">
+        <div className="timeline__nudge-col timeline__nudge-col--left">
+          <button
+            type="button"
+            className="timeline__nudge"
+            disabled={disabled || value <= min}
+            onClick={() => nudge(-100)}
+            aria-label="-100"
+          >
+            −100
+          </button>
+          <button
+            type="button"
+            className="timeline__nudge"
+            disabled={disabled || value <= min}
+            onClick={() => nudge(-10)}
+            aria-label="-10"
+          >
+            −10
+          </button>
+        </div>
         <div className="timeline__track-wrap">
           <input
             type="range"
@@ -73,24 +77,26 @@ export default function YearTimeline({
             <span>2020</span>
           </div>
         </div>
-        <button
-          type="button"
-          className="timeline__nudge"
-          disabled={disabled || value >= max}
-          onClick={() => nudge(10)}
-          aria-label="+10"
-        >
-          +10
-        </button>
-        <button
-          type="button"
-          className="timeline__nudge"
-          disabled={disabled || value >= max}
-          onClick={() => nudge(100)}
-          aria-label="+100"
-        >
-          +100
-        </button>
+        <div className="timeline__nudge-col timeline__nudge-col--right">
+          <button
+            type="button"
+            className="timeline__nudge"
+            disabled={disabled || value >= max}
+            onClick={() => nudge(10)}
+            aria-label="+10"
+          >
+            +10
+          </button>
+          <button
+            type="button"
+            className="timeline__nudge"
+            disabled={disabled || value >= max}
+            onClick={() => nudge(100)}
+            aria-label="+100"
+          >
+            +100
+          </button>
+        </div>
       </div>
     </div>
   );

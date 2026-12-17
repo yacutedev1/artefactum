@@ -1,16 +1,22 @@
+import { evaluateAchievements } from "@/lib/achievements";
 import { fromUnknownDbError, jsonError } from "@/lib/api-errors";
 import { assertSameOrigin, getCurrentUser } from "@/lib/auth";
 import { DbUnavailableError } from "@/lib/db";
+import { normalizeHintId } from "@/lib/hints";
 import {
+  addSeasonScore,
+  countFinishedGames,
   gameModeOf,
   getGameForUser,
   listRounds,
   recordRound,
   toPublicGame,
+  touchStreak,
 } from "@/lib/games";
 import { scoreGuess } from "@/lib/scoring";
 import { decodeAnswer } from "@/lib/token";
 import type { HintId } from "@/lib/types";
+import { utcDayKey } from "@/lib/utc-day";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -94,7 +100,9 @@ export async function POST(request: Request) {
     const guessYear = needTime ? Math.round(body.year!) : answer.year;
 
     const hints = Array.isArray(body.hintsUsed)
-      ? (body.hintsUsed.filter((h) => h === "region" || h === "era") as HintId[])
+      ? (body.hintsUsed
+          .map((h) => normalizeHintId(String(h)))
+          .filter(Boolean) as HintId[])
       : [];
 
     const scored = scoreGuess({
@@ -131,6 +139,21 @@ export async function POST(request: Request) {
       ? await listRounds(game.id)
       : undefined;
 
+    let achievementsUnlocked;
+    let streak: { current: number; best: number } | undefined;
+    if (recorded.finished && user) {
+      streak = await touchStreak(user.id, utcDayKey());
+      await addSeasonScore(user.id, recorded.game.total_score);
+      const finishedCount = await countFinishedGames(user.id);
+      achievementsUnlocked = await evaluateAchievements({
+        userId: user.id,
+        rounds: rounds ?? [recorded.round],
+        finishedGamesCount: finishedCount,
+        streakCurrent: streak.current,
+        photoOnly: mode.photoOnly,
+      });
+    }
+
     return Response.json(
       {
         ...scored,
@@ -139,6 +162,8 @@ export async function POST(request: Request) {
         finished: recorded.finished,
         round: recorded.round,
         rounds,
+        achievementsUnlocked,
+        streak,
       },
       { headers: { "Cache-Control": "private, no-store" } },
     );

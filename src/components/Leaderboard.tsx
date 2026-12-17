@@ -3,13 +3,16 @@
 import { formatCount, t, type Locale } from "@/lib/i18n";
 import type { LeaderboardEntry } from "@/lib/types";
 
+export type LeaderboardScope = "all" | "mode" | "season" | "month";
+
 type Props = {
   locale: Locale;
   entries: LeaderboardEntry[];
   loading?: boolean;
   highlightUserId?: string | null;
-  scope?: "all" | "mode";
-  onScopeChange?: (scope: "all" | "mode") => void;
+  scope?: LeaderboardScope;
+  onScopeChange?: (scope: LeaderboardScope) => void;
+  seasonLabel?: string | null;
 };
 
 export default function Leaderboard({
@@ -19,11 +22,16 @@ export default function Leaderboard({
   highlightUserId,
   scope = "all",
   onScopeChange,
+  seasonLabel,
 }: Props) {
   return (
     <section className="leaderboard" aria-labelledby="leaderboard-title">
       <h2 id="leaderboard-title">{t(locale, "leaderboardTitle")}</h2>
-      <p className="leaderboard__sub">{t(locale, "leaderboardSub")}</p>
+      <p className="leaderboard__sub">
+        {scope === "season" || scope === "month"
+          ? seasonLabel || t(locale, "leaderboardSub")
+          : t(locale, "leaderboardSub")}
+      </p>
       {onScopeChange && (
         <div className="leaderboard__scope" role="group">
           <button
@@ -39,6 +47,20 @@ export default function Leaderboard({
             onClick={() => onScopeChange("mode")}
           >
             {t(locale, "leaderboardThisMode")}
+          </button>
+          <button
+            type="button"
+            className={`mode-chip ${scope === "month" ? "is-active" : ""}`}
+            onClick={() => onScopeChange("month")}
+          >
+            {t(locale, "leaderboardMonth")}
+          </button>
+          <button
+            type="button"
+            className={`mode-chip ${scope === "season" ? "is-active" : ""}`}
+            onClick={() => onScopeChange("season")}
+          >
+            {t(locale, "leaderboardSeason")}
           </button>
         </div>
       )}

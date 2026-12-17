@@ -1,8 +1,14 @@
 import {
+  CLASSIC_MODE,
   matchesMode,
   searchQueriesForMode,
   type GameMode,
 } from "../game-modes";
+import {
+  centuryHintFromYear,
+  continentHintFromRegion,
+  materialHintFromMedium,
+} from "../hints";
 import { resolvePlace, eraHintFromYear } from "../places";
 import type { ArtifactAnswer } from "../types";
 
@@ -117,17 +123,7 @@ export async function fetchClevelandArtifact(
   attempts = 10,
   mode?: GameMode,
 ): Promise<ClevelandPick | null> {
-  const queries = searchQueriesForMode(
-    mode ?? {
-      museum: "both",
-      region: "any",
-      culture: "any",
-      scoring: "both",
-      era: "any",
-      objectType: "any",
-      rounds: 10,
-    },
-  );
+  const queries = searchQueriesForMode(mode ?? CLASSIC_MODE);
   const q = queries[Math.floor(Math.random() * queries.length)]!;
   const probe = await fetchJson<ClevelandResponse>(
     `${CMA}/?has_image=1&limit=1&skip=0&q=${encodeURIComponent(q)}`,
@@ -202,6 +198,9 @@ export async function fetchClevelandArtifact(
             art.url ||
             `https://www.clevelandart.org/art/${art.accession_number || art.id}`,
           culture: cultureBits[0] || null,
+          continentHint: continentHintFromRegion(place.region),
+          centuryHint: centuryHintFromYear(years.year),
+          materialHint: materialHintFromMedium(art.technique || art.type),
           regionHint: place.region,
           eraHint: eraHintFromYear(years.year),
         },

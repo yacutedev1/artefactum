@@ -31,10 +31,36 @@ function toRound(pick: PickResult): ArtifactRound {
     medium: pick.public.medium,
     imageUrls: proxyUrls(pick.public.imageUrls),
     museumName: pick.public.museumName,
+    continentHint: pick.answer.continentHint,
+    centuryHint: pick.answer.centuryHint,
+    materialHint: pick.answer.materialHint,
     regionHint: pick.answer.regionHint,
     eraHint: pick.answer.eraHint,
     token: encodeAnswer(pick.answer),
   };
+}
+
+/** Prefetch a fixed pack (duel / seeded challenges). */
+export async function fetchArtifactPack(
+  count: number,
+  mode: GameMode = CLASSIC_MODE,
+): Promise<ArtifactRound[]> {
+  const n = Math.min(10, Math.max(5, count));
+  const pack: ArtifactRound[] = [];
+  const seen = new Set<string>();
+  let guard = 0;
+  while (pack.length < n && guard < n * 8) {
+    guard += 1;
+    const round = await fetchRandomArtifact(mode);
+    const key = `${round.source}:${round.title}:${round.token.slice(0, 24)}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    pack.push(round);
+  }
+  if (pack.length < n) {
+    throw new Error(`Could only collect ${pack.length}/${n} artifacts for pack`);
+  }
+  return pack;
 }
 
 function museumOrder(mode: GameMode): Array<"met" | "cleveland"> {

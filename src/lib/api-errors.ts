@@ -14,7 +14,10 @@ export type ApiErrorCode =
   | "game_not_found"
   | "game_finished"
   | "round_conflict"
-  | "round_failed";
+  | "round_failed"
+  | "unauthorized"
+  | "not_found"
+  | "duel_full";
 
 /** @deprecated alias — auth routes used AuthErrorCode */
 export type AuthErrorCode = ApiErrorCode;

@@ -1,11 +1,24 @@
 import type { HintId, ScoreResult } from "./types";
+import { normalizeHintId } from "./hints";
 import { eraHintFromYear } from "./places";
 
 const GEO_MAX = 5000;
 const TIME_MAX = 5000;
-const HINT_COST: Record<HintId, number> = {
-  region: 400,
-  era: 400,
+
+/**
+ * Hint costs (2026-12-17 feature pack):
+ * - continent: broad geography (was "region", 400 → 350)
+ * - century: century bucket (replaces coarse "era" at 400 → 450; more precise)
+ * - material: medium / material string (new, 300)
+ * Old client tokens "region"/"era" still map via normalizeHintId.
+ */
+export const HINT_COST: Record<HintId, number> = {
+  continent: 350,
+  century: 450,
+  material: 300,
+  // legacy aliases kept for TypeScript exhaustiveness if clients send them
+  region: 350,
+  era: 450,
 };
 
 /** Earth distance in km (haversine). */
@@ -34,8 +47,15 @@ export function timeScore(yearDelta: number): number {
 }
 
 export function hintPenalty(hints: HintId[]): number {
-  const unique = [...new Set(hints)];
-  return unique.reduce((sum, h) => sum + (HINT_COST[h] ?? 0), 0);
+  const seen = new Set<string>();
+  let sum = 0;
+  for (const raw of hints) {
+    const id = normalizeHintId(raw);
+    if (!id || seen.has(id)) continue;
+    seen.add(id);
+    sum += HINT_COST[id] ?? 0;
+  }
+  return sum;
 }
 
 export function scoreGuess(input: {
@@ -67,4 +87,4 @@ export function scoreGuess(input: {
   };
 }
 
-export { HINT_COST, eraHintFromYear };
+export { eraHintFromYear };
