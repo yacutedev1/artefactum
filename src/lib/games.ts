@@ -61,19 +61,43 @@ function iso(v: string | Date | null | undefined): string | null {
   return v instanceof Date ? v.toISOString() : String(v);
 }
 
-export function toPublicGame(row: GameRow): PublicGame {
+function num(v: unknown, fallback = 0): number {
+  if (typeof v === "number" && Number.isFinite(v)) return v;
+  if (typeof v === "string" && v.trim() !== "") {
+    const n = Number(v);
+    if (Number.isFinite(n)) return n;
+  }
+  return fallback;
+}
+
+function normalizeGameRow(row: GameRow): GameRow {
   return {
-    id: row.id,
-    status: row.status,
-    roundCount: row.round_count,
+    ...row,
+    round_count: num(row.round_count),
+    total_score: num(row.total_score),
+    avg_geo: row.avg_geo == null ? null : num(row.avg_geo),
+    avg_time: row.avg_time == null ? null : num(row.avg_time),
+    best_round_score:
+      row.best_round_score == null ? null : num(row.best_round_score),
+    worst_round_score:
+      row.worst_round_score == null ? null : num(row.worst_round_score),
+  };
+}
+
+export function toPublicGame(row: GameRow): PublicGame {
+  const g = normalizeGameRow(row);
+  return {
+    id: g.id,
+    status: g.status,
+    roundCount: g.round_count,
     roundsPerGame: ROUNDS_PER_GAME,
-    totalScore: row.total_score,
-    avgGeo: row.avg_geo,
-    avgTime: row.avg_time,
-    bestRoundScore: row.best_round_score,
-    worstRoundScore: row.worst_round_score,
-    startedAt: iso(row.started_at)!,
-    finishedAt: iso(row.finished_at),
+    totalScore: g.total_score,
+    avgGeo: g.avg_geo,
+    avgTime: g.avg_time,
+    bestRoundScore: g.best_round_score,
+    worstRoundScore: g.worst_round_score,
+    startedAt: iso(g.started_at)!,
+    finishedAt: iso(g.finished_at),
   };
 }
 
@@ -85,7 +109,7 @@ export async function startGame(userId: string | null): Promise<GameRow> {
     [id, userId],
   );
   const rows = await sql<GameRow>(`select * from games where id = $1`, [id]);
-  return rows[0]!;
+  return normalizeGameRow(rows[0]!);
 }
 
 export async function getGameForUser(
@@ -97,22 +121,23 @@ export async function getGameForUser(
       `select * from games where id = $1 and user_id = $2 limit 1`,
       [gameId, userId],
     );
-    if (owned[0]) return owned[0];
+    if (owned[0]) return normalizeGameRow(owned[0]);
     // Claim a guest game if the player signs in mid-run.
+    // Placeholders in appearance order ($1 id, $2 user) for D1 safety.
     const guest = await sql<GameRow>(
       `select * from games where id = $1 and user_id is null limit 1`,
       [gameId],
     );
     if (guest[0]) {
-      await sql(`update games set user_id = $2 where id = $1 and user_id is null`, [
-        gameId,
-        userId,
-      ]);
+      await sql(
+        `update games set user_id = $1 where id = $2 and user_id is null`,
+        [userId, gameId],
+      );
       const claimed = await sql<GameRow>(
         `select * from games where id = $1 limit 1`,
         [gameId],
       );
-      return claimed[0] ?? null;
+      return claimed[0] ? normalizeGameRow(claimed[0]) : null;
     }
     return null;
   }
@@ -120,7 +145,7 @@ export async function getGameForUser(
     `select * from games where id = $1 and user_id is null limit 1`,
     [gameId],
   );
-  return rows[0] ?? null;
+  return rows[0] ? normalizeGameRow(rows[0]) : null;
 }
 
 export async function recordRound(
@@ -130,12 +155,19 @@ export async function recordRound(
   if (game.status !== "active") {
     throw new Error("Game already finished");
   }
-  if (game.round_count >= ROUNDS_PER_GAME) {
+
+  // Authoritative next round from DB (not stale in-memory round_count).
+  const maxRows = await sql<{ m: number | string | null }>(
+    `select coalesce(max(round_number), 0) as m from rounds where game_id = $1`,
+    [game.id],
+  );
+  const already = num(maxRows[0]?.m);
+  if (already >= ROUNDS_PER_GAME) {
     throw new Error("Game already has max rounds");
   }
-
-  const roundNumber = game.round_count + 1;
+  const roundNumber = already + 1;
   const roundId = randomUUID();
+
   await sql(
     `insert into rounds (
       id, game_id, round_number, artifact_title, artifact_source,
@@ -179,35 +211,36 @@ export async function recordRound(
       [game.id],
     );
     const s = stats[0]!;
+    // Appearance-order placeholders: $1..$8 match bind array order.
     await sql(
       `update games set
-         round_count = $2,
-         total_score = $3,
-         avg_geo = $4,
-         avg_time = $5,
-         best_round_score = $6,
-         worst_round_score = $7,
+         round_count = $1,
+         total_score = $2,
+         avg_geo = $3,
+         avg_time = $4,
+         best_round_score = $5,
+         worst_round_score = $6,
          status = 'finished',
-         finished_at = $8
-       where id = $1`,
+         finished_at = $7
+       where id = $8`,
       [
-        game.id,
         roundNumber,
-        s.total_score,
+        num(s.total_score),
         s.avg_geo,
         s.avg_time,
-        s.best_round_score,
-        s.worst_round_score,
+        num(s.best_round_score),
+        num(s.worst_round_score),
         new Date().toISOString(),
+        game.id,
       ],
     );
   } else {
     await sql(
       `update games set
-         round_count = $2,
-         total_score = total_score + $3
-       where id = $1`,
-      [game.id, roundNumber, input.totalScore],
+         round_count = $1,
+         total_score = total_score + $2
+       where id = $3`,
+      [roundNumber, input.totalScore, game.id],
     );
   }
 
@@ -216,7 +249,7 @@ export async function recordRound(
   ]))[0]!;
 
   return {
-    game: updated,
+    game: normalizeGameRow(updated),
     finished,
     round: {
       roundNumber,
@@ -252,15 +285,15 @@ export async function listRounds(gameId: string): Promise<PublicRound[]> {
     [gameId],
   );
   return rows.map((r) => ({
-    roundNumber: r.round_number,
+    roundNumber: num(r.round_number),
     artifactTitle: r.artifact_title,
     artifactSource: r.artifact_source,
-    geoScore: r.geo_score,
-    timeScore: r.time_score,
-    hintPenalty: r.hint_penalty,
-    totalScore: r.total_score,
-    distanceKm: r.distance_km,
-    yearDelta: r.year_delta,
+    geoScore: num(r.geo_score),
+    timeScore: num(r.time_score),
+    hintPenalty: num(r.hint_penalty),
+    totalScore: num(r.total_score),
+    distanceKm: num(r.distance_km),
+    yearDelta: num(r.year_delta),
   }));
 }
 
