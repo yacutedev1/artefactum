@@ -447,7 +447,7 @@ button {
   position: fixed;
   inset: 0;
   z-index: 200;
-  background: rgba(0, 0, 0, 0.94);
+  background: #000;
   display: grid;
   grid-template-rows: auto 1fr auto;
   padding: calc(0.5rem + var(--safe-top)) 0.5rem calc(0.5rem + var(--safe-bottom));
