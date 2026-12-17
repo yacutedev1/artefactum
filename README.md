@@ -22,7 +22,14 @@ Server routes proxy fetches and images. Objects are filtered for usable images p
 
 Next.js (App Router) + React + Leaflet. UI: Russian / English.
 
-API routes (`/api/artifact`, `/api/score`, `/api/image`, `/api/catalog`) need a **server** (Cursor / OpenNext on Cloudflare Workers / Vercel). No museum API keys required.
+API routes (`/api/artifact`, `/api/score`, `/api/image`, `/api/catalog`, `/api/auth/*`, `/api/games/*`) need a **server** (Cursor / OpenNext on Cloudflare Workers / Vercel). No museum API keys required.
+
+### Accounts & games
+
+- Email/password accounts (password hashes stored server-side with scrypt; httpOnly session cookies).
+- Each game is **10 rounds**, then an end-of-game stats screen.
+- Signed-in players persist games/rounds in Postgres (`cursor-app.json` + `migrations/`). Guests can play; progress stays in the browser as a fallback.
+- Local/dev uses PGlite (`.pglite/`). Published Cursor Apps get `DATABASE_URL` automatically.
 
 Scripts:
 

@@ -927,3 +927,232 @@ button {
 .leaflet-control-attribution a {
   color: var(--brass) !important;
 }
+
+.topbar__right {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: flex-end;
+  gap: 0.45rem;
+  max-width: min(100%, 22rem);
+}
+
+.btn-sm {
+  min-height: 2.4rem;
+  min-width: auto;
+  padding: 0.35rem 0.7rem;
+  font-size: 0.85rem;
+}
+
+.auth-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem;
+  justify-content: flex-end;
+}
+
+.auth-bar__who {
+  margin: 0;
+  color: var(--fog);
+  font-size: 0.78rem;
+  max-width: 12rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.auth-panel {
+  width: min(100%, 22rem);
+  margin: 0 auto;
+}
+
+.landing-auth {
+  width: min(100%, 22rem);
+  margin: 0.75rem auto 0;
+  text-align: left;
+}
+
+.auth-form {
+  display: grid;
+  gap: 0.7rem;
+  padding: 1rem;
+  border: 1px solid var(--line);
+  background: rgba(7, 16, 24, 0.72);
+  backdrop-filter: blur(10px);
+}
+
+.auth-form__title {
+  margin: 0;
+  font-family: var(--font-display), Georgia, serif;
+  font-size: 1.35rem;
+  color: var(--brass-hot);
+}
+
+.auth-field {
+  display: grid;
+  gap: 0.3rem;
+  color: var(--fog);
+  font-size: 0.9rem;
+  text-align: left;
+}
+
+.auth-field input {
+  appearance: none;
+  border: 1px solid var(--line);
+  background: rgba(4, 10, 16, 0.85);
+  color: var(--paper);
+  padding: 0.7rem 0.75rem;
+  min-height: var(--tap);
+  font: inherit;
+  width: 100%;
+}
+
+.auth-field small {
+  color: rgba(158, 176, 189, 0.75);
+  font-size: 0.75rem;
+}
+
+.auth-form__error {
+  margin: 0;
+  color: var(--danger);
+  font-size: 0.9rem;
+}
+
+.guest-note {
+  margin: 0 auto;
+  max-width: 24rem;
+  color: var(--fog);
+  font-size: 0.92rem;
+}
+
+.landing-history {
+  margin: 1.25rem auto 0;
+  max-width: 24rem;
+  text-align: left;
+  color: var(--fog);
+}
+
+.landing-history h2,
+.results__rounds h2,
+.results__history h2 {
+  margin: 0 0 0.55rem;
+  font-family: var(--font-display), Georgia, serif;
+  font-size: 1.15rem;
+  color: var(--brass);
+  font-weight: 500;
+}
+
+.landing-history ul,
+.results__history ul,
+.results__rounds ol {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: 0.4rem;
+}
+
+.landing-history li,
+.results__history li,
+.results__rounds li {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.55rem 0.65rem;
+  border: 1px solid rgba(212, 178, 119, 0.16);
+  background: rgba(7, 16, 24, 0.55);
+  font-size: 0.9rem;
+}
+
+.results {
+  max-width: 40rem;
+  margin: 0 auto;
+  padding: 1rem 1.1rem calc(2.5rem + var(--safe-bottom));
+  display: grid;
+  gap: 1.1rem;
+  animation: rise 500ms ease both;
+}
+
+.results__title {
+  margin: 0;
+  text-align: center;
+  font-family: var(--font-display), Georgia, serif;
+  font-size: clamp(1.8rem, 6vw, 2.6rem);
+  font-weight: 500;
+  color: var(--paper);
+}
+
+.results__hero {
+  text-align: center;
+  padding: 1rem;
+  border: 1px solid var(--line);
+  background: linear-gradient(160deg, rgba(212, 178, 119, 0.12), rgba(7, 16, 24, 0.5));
+}
+
+.results__total-label {
+  margin: 0;
+  color: var(--fog);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  font-size: 0.8rem;
+}
+
+.results__total {
+  margin: 0.25rem 0 0;
+  font-family: var(--font-display), Georgia, serif;
+  font-size: clamp(2.4rem, 10vw, 3.6rem);
+  color: var(--brass-hot);
+}
+
+.results__grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.65rem;
+}
+
+.results__grid > div {
+  padding: 0.75rem;
+  border: 1px solid rgba(212, 178, 119, 0.16);
+  background: rgba(7, 16, 24, 0.55);
+}
+
+.results__k {
+  margin: 0;
+  color: var(--fog);
+  font-size: 0.78rem;
+}
+
+.results__v {
+  margin: 0.25rem 0 0;
+  font-size: 1.25rem;
+  color: var(--paper);
+}
+
+.results__rounds li span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.results__save {
+  margin: 0;
+  text-align: center;
+  color: var(--brass);
+}
+
+.results__actions {
+  display: grid;
+  gap: 0.55rem;
+}
+
+@media (max-width: 640px) {
+  .topbar__right {
+    max-width: 70%;
+  }
+
+  .auth-bar__who {
+    display: none;
+  }
+}

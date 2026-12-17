@@ -56,3 +56,42 @@ export type CatalogStats = {
   total: number;
   unlimited: true;
 };
+
+export type AuthUser = {
+  id: string;
+  email: string;
+  displayName: string | null;
+};
+
+export type PublicRoundStat = {
+  roundNumber: number;
+  artifactTitle: string | null;
+  artifactSource: string | null;
+  geoScore: number;
+  timeScore: number;
+  hintPenalty: number;
+  totalScore: number;
+  distanceKm: number;
+  yearDelta: number;
+};
+
+export type PublicGameStat = {
+  id: string;
+  status: string;
+  roundCount: number;
+  roundsPerGame: number;
+  totalScore: number;
+  avgGeo: number | null;
+  avgTime: number | null;
+  bestRoundScore: number | null;
+  worstRoundScore: number | null;
+  startedAt: string;
+  finishedAt: string | null;
+};
+
+export type ScoreRoundResponse = ScoreResult & {
+  game: PublicGameStat;
+  finished: boolean;
+  round: PublicRoundStat;
+  rounds?: PublicRoundStat[];
+};
