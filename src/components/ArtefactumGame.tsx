@@ -117,6 +117,16 @@ export default function ArtefactumGame() {
     }
   }, [artifact, guess, year, hintsUsed, submitting, locale]);
 
+  useEffect(() => {
+    if (phase !== "revealed") return;
+    const id = window.setTimeout(() => {
+      document
+        .querySelector(".reveal")
+        ?.scrollIntoView({ behavior: "smooth", block: "start" });
+    }, 60);
+    return () => window.clearTimeout(id);
+  }, [phase, result]);
+
   const canGuess = Boolean(guess) && phase === "playing" && !loading;
 
   const scoreTone = useMemo(() => {
@@ -125,6 +135,9 @@ export default function ArtefactumGame() {
     if (result.total >= 5000) return "close";
     return "far";
   }, [result]);
+
+  const showStickyAction =
+    phase === "playing" || (phase === "revealed" && Boolean(result));
 
   return (
     <div className={`app-shell phase-${phase}`}>
@@ -148,14 +161,18 @@ export default function ArtefactumGame() {
           <h1 className="hero-brand">{t(locale, "brand")}</h1>
           <p className="hero-line">{t(locale, "tagline")}</p>
           <p className="hero-sub">{t(locale, "unlimited")}</p>
-          <button type="button" className="btn btn-primary" onClick={loadArtifact}>
+          <button
+            type="button"
+            className="btn btn-primary btn-cta"
+            onClick={loadArtifact}
+          >
             {t(locale, "play")}
           </button>
         </section>
       )}
 
       {phase !== "landing" && (
-        <main className="play-surface">
+        <main className={`play-surface ${showStickyAction ? "play-surface--sticky" : ""}`}>
           <section className="artifact-pane">
             {loading && <p className="status-line">{t(locale, "loading")}</p>}
             {error && !loading && (
@@ -254,17 +271,6 @@ export default function ArtefactumGame() {
               </div>
             )}
 
-            {phase === "playing" && (
-              <button
-                type="button"
-                className="btn btn-primary btn-block"
-                disabled={!canGuess || submitting}
-                onClick={submitGuess}
-              >
-                {t(locale, "guess")}
-              </button>
-            )}
-
             {phase === "revealed" && result && (
               <div className={`reveal reveal--${scoreTone}`}>
                 <div className="reveal__score">
@@ -306,17 +312,57 @@ export default function ArtefactumGame() {
                     {t(locale, "museumLink")}
                   </a>
                 </div>
+              </div>
+            )}
+
+            {/* Desktop / in-flow actions; mirrored in sticky bar on small screens */}
+            <div className="actions-inline">
+              {phase === "playing" && (
                 <button
                   type="button"
-                  className="btn btn-primary btn-block"
+                  className="btn btn-primary btn-block btn-cta"
+                  disabled={!canGuess || submitting}
+                  onClick={submitGuess}
+                >
+                  {t(locale, "guess")}
+                </button>
+              )}
+              {phase === "revealed" && result && (
+                <button
+                  type="button"
+                  className="btn btn-primary btn-block btn-cta"
                   onClick={loadArtifact}
                 >
                   {t(locale, "next")}
                 </button>
-              </div>
-            )}
+              )}
+            </div>
           </section>
         </main>
+      )}
+
+      {showStickyAction && (
+        <div className="sticky-actions" role="region" aria-label="Actions">
+          {phase === "playing" && (
+            <button
+              type="button"
+              className="btn btn-primary btn-block btn-cta"
+              disabled={!canGuess || submitting}
+              onClick={submitGuess}
+            >
+              {t(locale, "guess")}
+            </button>
+          )}
+          {phase === "revealed" && result && (
+            <button
+              type="button"
+              className="btn btn-primary btn-block btn-cta"
+              onClick={loadArtifact}
+            >
+              {t(locale, "next")}
+            </button>
+          )}
+        </div>
       )}
     </div>
   );

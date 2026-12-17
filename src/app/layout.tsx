@@ -1,4 +1,4 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import { Fraunces, Manrope } from "next/font/google";
 import "./globals.css";
 
@@ -17,6 +17,13 @@ const body = Manrope({
 export const metadata: Metadata = {
   title: "Artefactum",
   description: "Guess where and when a museum artifact was made.",
+};
+
+export const viewport: Viewport = {
+  width: "device-width",
+  initialScale: 1,
+  viewportFit: "cover",
+  themeColor: "#071018",
 };
 
 export default function RootLayout({
